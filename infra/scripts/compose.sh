@@ -41,7 +41,9 @@ if [ $# -eq 0 ]; then
   exit 2
 fi
 
-load_env_file() {
+unset DEPLOY_ENV COMPOSE_PROJECT_NAME
+
+parse_env_file() {
   local file="$1"
   local line key value
   while IFS= read -r line || [ -n "$line" ]; do
@@ -59,11 +61,17 @@ load_env_file() {
     elif [[ "$value" == \'*\' && "$value" == *\' && ${#value} -ge 2 ]]; then
       value="${value:1:${#value}-2}"
     fi
-    export "$key=$value"
+    # Unset every key from --env-file so docker compose parses --env-file directly.
+    if [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      unset "$key"
+      if [ "$key" = "DEPLOY_ENV" ] || [ "$key" = "COMPOSE_PROJECT_NAME" ]; then
+        printf -v "$key" '%s' "$value"
+      fi
+    fi
   done < "$file"
 }
 
-load_env_file "$ENV_FILE"
+parse_env_file "$ENV_FILE"
 
 DEPLOY_ENV="${DEPLOY_ENV:-prod}"
 COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-doblepared-$DEPLOY_ENV}"
@@ -76,8 +84,9 @@ CURRENT_STATE_FILE="$STATE_DIR/current.env"
 ENV_FILE_ARGS=(--env-file "$ENV_FILE")
 
 if [ -f "$CURRENT_STATE_FILE" ]; then
-  load_env_file "$CURRENT_STATE_FILE"
   ENV_FILE_ARGS+=(--env-file "$CURRENT_STATE_FILE")
+  # Clear any inherited BACKEND_IMAGE/CADDY_IMAGE so current.env is authoritative.
+  unset BACKEND_IMAGE CADDY_IMAGE
 elif [ "$ALLOW_UNDEPLOYED" = "true" ]; then
   export BACKEND_IMAGE="${BACKEND_IMAGE:-undeployed-db-only}"
   export CADDY_IMAGE="${CADDY_IMAGE:-undeployed-db-only}"

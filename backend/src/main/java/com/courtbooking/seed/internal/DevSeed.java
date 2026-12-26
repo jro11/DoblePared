@@ -8,7 +8,7 @@ import java.time.ZoneOffset;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.context.annotation.Profile;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -16,11 +16,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Repeatable development seed from spec 02. Writes directly to the schema tables so the
- * seed stays decoupled from other modules' internals and never runs in production.
+ * Repeatable sample dataset from spec 02 and spec 10. Writes directly to the schema tables so the
+ * seed stays decoupled from other modules' internals, runs in {@code dev} or when
+ * {@code app.demo-enabled=true}, and never runs in {@code prod} with the demo disabled.
  */
 @Component
-@Profile("dev & !prod")
+@Conditional(SeedEnabledCondition.class)
 class DevSeed {
 
     static final String DEMO_PASSWORD = "demo-password";

@@ -45,6 +45,9 @@ DST_ENV="$WORK_DIR/dst.env"
 BACKUP_DIR="$WORK_DIR/backups"
 OFFSITE_DIR="$WORK_DIR/offsite"
 mkdir -p "$BACKUP_DIR" "$OFFSITE_DIR"
+DEMO_AUTH_USER="demo"
+DEMO_AUTH_PASS="t113-backup-test-pass"
+DEMO_AUTH_HASH="$(docker run --rm "$CADDY_IMAGE" caddy hash-password --plaintext "$DEMO_AUTH_PASS" | tr -d '\r\n')"
 
 cleanup() {
   "$INFRA_DIR/scripts/compose.sh" --env-file "$SRC_ENV" --compose-file "$COMPOSE_FILE" --state-dir "$WORK_DIR/state-src" --allow-undeployed -- down -v --remove-orphans >/dev/null 2>&1 || true
@@ -70,6 +73,8 @@ CADDY_TLS_DIRECTIVE=tls internal
 SPRING_PROFILES_ACTIVE=prod
 APP_NAME="Doble Pared"
 APP_DEMO_ENABLED=true
+DEMO_AUTH_USER=${DEMO_AUTH_USER}
+DEMO_AUTH_PASSWORD_HASH='${DEMO_AUTH_HASH}'
 APP_PAYMENTS_PROVIDER=fake
 APP_MANAGE_TOKEN_SECRET=test-only-manage-token-secret-32-bytes-minimum
 POSTGRES_DB=courtbooking
@@ -141,9 +146,9 @@ echo "OK: recreating backend with stale .env kept deployed image '${ROTATED_IMG}
 
 echo "=== [AC-11-04] 3. Creating real application data (registered user + session) ==="
 COOKIE_JAR="$WORK_DIR/cookies.txt"
-curl -ksS -c "$COOKIE_JAR" "https://localhost:${SRC_HTTPS}/api/v1/auth/session" >/dev/null
+curl -ksS -u "${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}" -c "$COOKIE_JAR" "https://localhost:${SRC_HTTPS}/api/v1/auth/session" >/dev/null
 XSRF_TOKEN="$(awk '$6 == "XSRF-TOKEN" { print $7 }' "$COOKIE_JAR" | tail -n 1)"
-REG_CODE="$(curl -ksS -o /dev/null -w '%{http_code}' -b "$COOKIE_JAR" -c "$COOKIE_JAR" \
+REG_CODE="$(curl -ksS -u "${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}" -o /dev/null -w '%{http_code}' -b "$COOKIE_JAR" -c "$COOKIE_JAR" \
   -X POST \
   -H "X-XSRF-TOKEN: ${XSRF_TOKEN}" \
   -H "Content-Type: application/json" \
@@ -242,7 +247,7 @@ echo "=== [AC-11-04] 8. Starting application against restored database ==="
   --health-timeout 120
 
 READINESS="$(curl -ksS "https://localhost:${DST_HTTPS}/actuator/health/readiness")"
-CLUBS_CODE="$(curl -ksS -o /dev/null -w '%{http_code}' "https://localhost:${DST_HTTPS}/api/v1/clubs")"
+CLUBS_CODE="$(curl -ksS -u "${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}" -o /dev/null -w '%{http_code}' "https://localhost:${DST_HTTPS}/api/v1/clubs")"
 echo "Restored stack readiness: $READINESS"
 echo "Restored stack /api/v1/clubs HTTP status: $CLUBS_CODE"
 if [ "$CLUBS_CODE" != "200" ]; then

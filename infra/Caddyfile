@@ -5,6 +5,18 @@
 	{$CADDY_GLOBAL_OPTIONS}
 }
 
+(demo_auth_true) {
+	@demo_protected {
+		not path /actuator/health /actuator/health/*
+	}
+	basic_auth @demo_protected {
+		{$DEMO_AUTH_USER} {$DEMO_AUTH_PASSWORD_HASH}
+	}
+}
+
+(demo_auth_false) {
+}
+
 {$APP_DOMAIN:localhost} {
 	{$CADDY_TLS_DIRECTIVE}
 
@@ -22,16 +34,21 @@
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
 	}
 
+	import demo_auth_{$APP_DEMO_ENABLED:false}
+
 	@api path /api /api/*
 	handle @api {
 		reverse_proxy {$BACKEND_UPSTREAM:backend:8080} {
 			flush_interval -1
+			header_up -Authorization
 		}
 	}
 
 	@actuator_health path /actuator/health /actuator/health/*
 	handle @actuator_health {
-		reverse_proxy {$BACKEND_UPSTREAM:backend:8080}
+		reverse_proxy {$BACKEND_UPSTREAM:backend:8080} {
+			header_up -Authorization
+		}
 	}
 
 	@actuator_other path /actuator /actuator/*

@@ -22,7 +22,7 @@ Options:
   --backend-image <ref>    Explicit backend image to roll back to (defaults to previous.env)
   --caddy-image <ref>      Explicit caddy image to roll back to (defaults to previous.env)
   --health-timeout <sec>   Seconds to wait for health + smoke check (default: 90)
-  --smoke-url <url>        Base URL for smoke check (default: https://127.0.0.1:<HTTPS_PORT>)
+  --smoke-url <url>        Base URL for smoke check (default: https://<APP_DOMAIN>:<HTTPS_PORT>)
 EOF
 }
 
@@ -45,7 +45,10 @@ if [ -z "$ENV_FILE" ] || [ ! -f "$ENV_FILE" ]; then
   exit 2
 fi
 
-load_env_file() {
+unset DEPLOY_ENV COMPOSE_PROJECT_NAME APP_DOMAIN HTTPS_PORT APP_DEMO_ENABLED \
+  DEMO_AUTH_USER DEMO_AUTH_PASSWORD_HASH
+
+parse_env_file() {
   local file="$1"
   local line key value
   while IFS= read -r line || [ -n "$line" ]; do
@@ -63,16 +66,20 @@ load_env_file() {
     elif [[ "$value" == \'*\' && "$value" == *\' && ${#value} -ge 2 ]]; then
       value="${value:1:${#value}-2}"
     fi
-    export "$key=$value"
+    if [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+      unset "$key"
+      printf -v "$key" '%s' "$value"
+    fi
   done < "$file"
 }
 
-load_env_file "$ENV_FILE"
+parse_env_file "$ENV_FILE"
 
 DEPLOY_ENV="${DEPLOY_ENV:-prod}"
 COMPOSE_PROJECT_NAME="${COMPOSE_PROJECT_NAME:-doblepared-$DEPLOY_ENV}"
 HTTPS_PORT="${HTTPS_PORT:-443}"
 APP_DOMAIN="${APP_DOMAIN:-localhost}"
+APP_DEMO_ENABLED="${APP_DEMO_ENABLED:-false}"
 
 if [ -z "$STATE_DIR" ]; then
   STATE_DIR="$(cd "$(dirname "$ENV_FILE")" && pwd)/.deploy-state-$COMPOSE_PROJECT_NAME"
@@ -106,6 +113,12 @@ smoke_curl() {
   curl -ksS --max-time 5 --resolve "${APP_DOMAIN}:${HTTPS_PORT}:127.0.0.1" "$@"
 }
 
+is_basic_auth_challenge() {
+  local headers="$1"
+  printf '%s\n' "$headers" | grep -Eq '^HTTP/[0-9.]+ 401([[:space:]]|$)' \
+    && printf '%s\n' "$headers" | grep -Eiq '^www-authenticate:[[:space:]]*basic([[:space:]]|$)'
+}
+
 compose_cmd() {
   BACKEND_IMAGE="$BACKEND_IMAGE_ARG" \
   CADDY_IMAGE="$CADDY_IMAGE_ARG" \
@@ -126,14 +139,30 @@ while [ "$SECONDS" -lt "$deadline" ]; do
     backend_health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$backend_cid" 2>/dev/null || echo "unknown")"
     if [ "$backend_health" = "healthy" ]; then
       readiness_body="$(smoke_curl "${SMOKE_URL}/actuator/health/readiness" 2>/dev/null || true)"
-      clubs_code="$(smoke_curl -o /dev/null -w '%{http_code}' "${SMOKE_URL}/api/v1/clubs" 2>/dev/null || echo "000")"
-      if printf '%s' "$readiness_body" | grep -q '"status":"UP"' && [ "$clubs_code" = "200" ]; then
-        cat > "$CURRENT_STATE_FILE" <<EOF
+      if printf '%s' "$readiness_body" | grep -q '"status":"UP"'; then
+        smoke_ok="false"
+        if [ "$APP_DEMO_ENABLED" = "true" ]; then
+          clubs_headers="$(smoke_curl -D - -o /dev/null "${SMOKE_URL}/api/v1/clubs" 2>/dev/null | tr -d '\r' || true)"
+          root_headers="$(smoke_curl -D - -o /dev/null "${SMOKE_URL}/" 2>/dev/null | tr -d '\r' || true)"
+          if is_basic_auth_challenge "$clubs_headers" && is_basic_auth_challenge "$root_headers"; then
+            smoke_ok="true"
+          fi
+        else
+          clubs_code="$(smoke_curl -o /dev/null -w '%{http_code}' "${SMOKE_URL}/api/v1/clubs" 2>/dev/null || echo "000")"
+          root_body="$(smoke_curl "${SMOKE_URL}/" 2>/dev/null || true)"
+          if [ "$clubs_code" = "200" ] && printf '%s' "$root_body" | grep -q '<app-root>'; then
+            smoke_ok="true"
+          fi
+        fi
+
+        if [ "$smoke_ok" = "true" ]; then
+          cat > "$CURRENT_STATE_FILE" <<EOF
 BACKEND_IMAGE=${BACKEND_IMAGE_ARG}
 CADDY_IMAGE=${CADDY_IMAGE_ARG}
 EOF
-        echo "Rollback completed and verified."
-        exit 0
+          echo "Rollback completed and verified."
+          exit 0
+        fi
       fi
     fi
   fi

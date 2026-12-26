@@ -40,6 +40,9 @@ free_ports() {
 
 read -r HTTP_PORT HTTPS_PORT <<< "$(free_ports)"
 ENV_FILE="$WORK_DIR/demo.env"
+DEMO_AUTH_USER="demo"
+DEMO_AUTH_PASS="t113-proxy-security-pass"
+DEMO_AUTH_HASH="$(docker run --rm "$CADDY_IMAGE" caddy hash-password --plaintext "$DEMO_AUTH_PASS" | tr -d '\r\n')"
 
 cleanup() {
   docker rm -f "t109-ip-client-a-$$" "t109-ip-client-b-$$" >/dev/null 2>&1 || true
@@ -60,6 +63,8 @@ CADDY_TLS_DIRECTIVE=tls internal
 SPRING_PROFILES_ACTIVE=prod
 APP_NAME="Doble Pared"
 APP_DEMO_ENABLED=true
+DEMO_AUTH_USER=${DEMO_AUTH_USER}
+DEMO_AUTH_PASSWORD_HASH='${DEMO_AUTH_HASH}'
 APP_PAYMENTS_PROVIDER=fake
 APP_MANAGE_TOKEN_SECRET=test-only-manage-token-secret-32-bytes-minimum
 POSTGRES_DB=courtbooking
@@ -104,7 +109,7 @@ echo "OK: postgres and backend have zero published host ports."
 
 echo "=== 3. Checking no secrets in image history ==="
 for img in "$BACKEND_IMAGE" "$CADDY_IMAGE"; do
-  if docker history --no-trunc "$img" | grep -iE 'MP_ACCESS_TOKEN|MP_WEBHOOK_SECRET|APP_MANAGE_TOKEN_SECRET|POSTGRES_PASSWORD|BACKUP_ENCRYPTION_PASSPHRASE'; then
+  if docker history --no-trunc "$img" | grep -iE "MP_ACCESS_TOKEN|MP_WEBHOOK_SECRET|APP_MANAGE_TOKEN_SECRET|POSTGRES_PASSWORD|BACKUP_ENCRYPTION_PASSPHRASE|DEMO_AUTH_PASSWORD_HASH|${DEMO_AUTH_PASS}"; then
     echo "FAIL: secret variable found in docker history of $img" >&2
     exit 1
   fi
@@ -120,7 +125,7 @@ fi
 echo "OK: APP_NAME='$ACTUAL_APP_NAME'."
 
 echo "=== 5. Checking Spec 11 security headers ==="
-HEADERS="$(curl -ksSI "https://localhost:${HTTPS_PORT}/" | tr -d '\r')"
+HEADERS="$(curl -ksSI -u "${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}" "https://localhost:${HTTPS_PORT}/" | tr -d '\r')"
 echo "$HEADERS" | grep -iq '^content-security-policy:.*script-src '\''self'\'''
 echo "$HEADERS" | grep -iq '^content-security-policy:.*frame-ancestors '\''none'\'''
 if echo "$HEADERS" | grep -iq '^content-security-policy:.*script-src[^;]*unsafe-inline'; then
@@ -138,18 +143,19 @@ echo "OK: all Spec 11 headers verified."
 
 echo "=== 6. Checking actuator health-only exposure ==="
 HEALTH_CODE="$(curl -ksS -o /dev/null -w '%{http_code}' "https://localhost:${HTTPS_PORT}/actuator/health/readiness")"
-ENV_CODE="$(curl -ksS -o /dev/null -w '%{http_code}' "https://localhost:${HTTPS_PORT}/actuator/env")"
-ACT_ROOT_CODE="$(curl -ksS -o /dev/null -w '%{http_code}' "https://localhost:${HTTPS_PORT}/actuator")"
-if [ "$HEALTH_CODE" != "200" ] || [ "$ENV_CODE" != "404" ] || [ "$ACT_ROOT_CODE" != "404" ]; then
-  echo "FAIL: actuator codes unexpected (readiness=$HEALTH_CODE, env=$ENV_CODE, root=$ACT_ROOT_CODE)" >&2
+ENV_UNAUTH_CODE="$(curl -ksS -o /dev/null -w '%{http_code}' "https://localhost:${HTTPS_PORT}/actuator/env")"
+ENV_CODE="$(curl -ksS -u "${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}" -o /dev/null -w '%{http_code}' "https://localhost:${HTTPS_PORT}/actuator/env")"
+ACT_ROOT_CODE="$(curl -ksS -u "${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}" -o /dev/null -w '%{http_code}' "https://localhost:${HTTPS_PORT}/actuator")"
+if [ "$HEALTH_CODE" != "200" ] || [ "$ENV_UNAUTH_CODE" != "401" ] || [ "$ENV_CODE" != "404" ] || [ "$ACT_ROOT_CODE" != "404" ]; then
+  echo "FAIL: actuator codes unexpected (readiness=$HEALTH_CODE, unauth_env=$ENV_UNAUTH_CODE, env=$ENV_CODE, root=$ACT_ROOT_CODE)" >&2
   exit 1
 fi
-echo "OK: actuator exposes only health (readiness=200, /actuator=404, /actuator/env=404)."
+echo "OK: actuator exposes only health without auth (readiness=200, unauth /actuator/env=401, auth /actuator=404, auth /actuator/env=404)."
 
 echo "=== 7. Checking 64 KB request body limit ==="
 BIG_BODY="$WORK_DIR/big.json"
 node -e 'process.stdout.write("{\"email\":\"" + "a".repeat(70000) + "@example.com\"}")' > "$BIG_BODY"
-BIG_CODE="$(curl -ksS -o /dev/null -w '%{http_code}' -X POST -H "Content-Type: application/json" --data-binary @"$BIG_BODY" "https://localhost:${HTTPS_PORT}/api/v1/auth/forgot-password")"
+BIG_CODE="$(curl -ksS -u "${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}" -o /dev/null -w '%{http_code}' -X POST -H "Content-Type: application/json" --data-binary @"$BIG_BODY" "https://localhost:${HTTPS_PORT}/api/v1/auth/forgot-password")"
 if [ "$BIG_CODE" != "413" ]; then
   echo "FAIL: expected 413 for >64KB request body, got $BIG_CODE" >&2
   exit 1
@@ -158,7 +164,7 @@ echo "OK: >64KB request body rejected with HTTP 413."
 
 echo "=== 8. Checking nonexistent /api path does not return index.html 200 ==="
 API_404_BODY="$WORK_DIR/api404.body"
-API_404_CODE="$(curl -ksS -o "$API_404_BODY" -w '%{http_code}' "https://localhost:${HTTPS_PORT}/api/v1/nonexistent-endpoint-check")"
+API_404_CODE="$(curl -ksS -u "${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}" -o "$API_404_BODY" -w '%{http_code}' "https://localhost:${HTTPS_PORT}/api/v1/nonexistent-endpoint-check")"
 if [ "$API_404_CODE" = "200" ] || grep -q '<app-root>' "$API_404_BODY"; then
   echo "FAIL: nonexistent /api path returned $API_404_CODE or index.html" >&2
   exit 1
@@ -167,14 +173,14 @@ echo "OK: /api/v1/nonexistent-endpoint-check returned HTTP $API_404_CODE (not in
 
 echo "=== 9. Checking Secure XSRF-TOKEN and SESSION cookies through Caddy ==="
 COOKIE_JAR="$WORK_DIR/cookies.txt"
-SESS_HEADERS="$(curl -ksSD - -o /dev/null -c "$COOKIE_JAR" "https://localhost:${HTTPS_PORT}/api/v1/auth/session" | tr -d '\r')"
+SESS_HEADERS="$(curl -ksSD - -u "${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}" -o /dev/null -c "$COOKIE_JAR" "https://localhost:${HTTPS_PORT}/api/v1/auth/session" | tr -d '\r')"
 if ! printf '%s\n' "$SESS_HEADERS" | grep -iq '^set-cookie:.*XSRF-TOKEN=.*;.*Secure'; then
   echo "FAIL: XSRF-TOKEN cookie is not marked Secure:" >&2
   printf '%s\n' "$SESS_HEADERS" >&2
   exit 1
 fi
 XSRF_TOKEN="$(awk '$6 == "XSRF-TOKEN" { print $7 }' "$COOKIE_JAR" | tail -n 1)"
-REG_HEADERS="$(curl -ksSD - -o "$WORK_DIR/reg.body" -b "$COOKIE_JAR" -c "$COOKIE_JAR" \
+REG_HEADERS="$(curl -ksSD - -u "${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}" -o "$WORK_DIR/reg.body" -b "$COOKIE_JAR" -c "$COOKIE_JAR" \
   -X POST \
   -H "Content-Type: application/json" \
   -H "X-XSRF-TOKEN: ${XSRF_TOKEN}" \
@@ -203,9 +209,9 @@ send_forgot_from_client() {
   local spoof_ip="$2"
   local email="$3"
   docker exec "$cid" sh -c '
-    curl -ksS --resolve "localhost:8443:'"$CADDY_IP"'" -c /tmp/c.txt "https://localhost:8443/api/v1/auth/session" >/dev/null
+    curl -ksS -u "'"${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}"'" --resolve "localhost:8443:'"$CADDY_IP"'" -c /tmp/c.txt "https://localhost:8443/api/v1/auth/session" >/dev/null
     XSRF="$(awk '\''$6 == "XSRF-TOKEN" { print $7 }'\'' /tmp/c.txt | tail -n 1)"
-    curl -ksS --resolve "localhost:8443:'"$CADDY_IP"'" -o /tmp/r.body -w "%{http_code}" -b /tmp/c.txt \
+    curl -ksS -u "'"${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}"'" --resolve "localhost:8443:'"$CADDY_IP"'" -o /tmp/r.body -w "%{http_code}" -b /tmp/c.txt \
       -X POST \
       -H "Content-Type: application/json" \
       -H "X-XSRF-TOKEN: ${XSRF}" \
@@ -324,9 +330,12 @@ if [ -d "$ROOT_DIR/e2e/node_modules/@playwright/test" ]; then
   NODE_PATH="$ROOT_DIR/e2e/node_modules" node -e '
     const { chromium } = require("@playwright/test");
     (async () => {
-      const url = process.argv[1];
+      const [url, username, password] = process.argv.slice(1);
       const browser = await chromium.launch();
-      const context = await browser.newContext({ ignoreHTTPSErrors: true });
+      const context = await browser.newContext({
+        ignoreHTTPSErrors: true,
+        httpCredentials: { username, password },
+      });
       const page = await context.newPage();
       const cspErrors = [];
       const pageErrors = [];
@@ -354,7 +363,7 @@ if [ -d "$ROOT_DIR/e2e/node_modules/@playwright/test" ]; then
       console.error(err);
       process.exit(1);
     });
-  ' "https://localhost:${HTTPS_PORT}/clubes"
+  ' "https://localhost:${HTTPS_PORT}/clubes" "$DEMO_AUTH_USER" "$DEMO_AUTH_PASS"
 else
   echo "SKIP: e2e/node_modules not installed; run npm ci in e2e/ to enable Playwright check." >&2
   exit 1

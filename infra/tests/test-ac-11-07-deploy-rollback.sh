@@ -43,6 +43,9 @@ free_ports() {
 read -r HTTP_PORT HTTPS_PORT <<< "$(free_ports)"
 ENV_FILE="$WORK_DIR/demo.env"
 STATE_DIR="$WORK_DIR/state"
+DEMO_AUTH_USER="demo"
+DEMO_AUTH_PASS="t113-rollback-test-pass"
+DEMO_AUTH_HASH="$(docker run --rm "$GOOD_CADDY_IMAGE" caddy hash-password --plaintext "$DEMO_AUTH_PASS" | tr -d '\r\n')"
 
 cleanup() {
   "$INFRA_DIR/scripts/compose.sh" --env-file "$ENV_FILE" --compose-file "$COMPOSE_FILE" --state-dir "$STATE_DIR" --allow-undeployed -- down -v --remove-orphans >/dev/null 2>&1 || true
@@ -63,6 +66,8 @@ CADDY_TLS_DIRECTIVE=tls internal
 SPRING_PROFILES_ACTIVE=prod
 APP_NAME="Doble Pared"
 APP_DEMO_ENABLED=true
+DEMO_AUTH_USER=${DEMO_AUTH_USER}
+DEMO_AUTH_PASSWORD_HASH='${DEMO_AUTH_HASH}'
 APP_PAYMENTS_PROVIDER=fake
 APP_MANAGE_TOKEN_SECRET=test-only-manage-token-secret-32-bytes-minimum
 POSTGRES_DB=courtbooking
@@ -102,7 +107,7 @@ probe_downtime() {
   : > "$probe_log"
   while [ ! -f "$stop_flag" ]; do
     local code
-    code="$(curl -ksS --max-time 2 -o /dev/null -w '%{http_code}' "https://localhost:${HTTPS_PORT}/api/v1/clubs" 2>/dev/null || echo "000")"
+    code="$(curl -ksS -u "${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}" --max-time 2 -o /dev/null -w '%{http_code}' "https://localhost:${HTTPS_PORT}/api/v1/clubs" 2>/dev/null || echo "000")"
     echo "$code" >> "$probe_log"
     sleep 1
   done
@@ -143,7 +148,7 @@ if [ "$RC_BAD_RESP" -eq 0 ]; then
 fi
 
 RUNNING_IMAGE_1="$(docker inspect -f '{{.Config.Image}}' "$("$INFRA_DIR/scripts/compose.sh" --env-file "$ENV_FILE" --compose-file "$COMPOSE_FILE" --state-dir "$STATE_DIR" -- ps -q backend)")"
-CLUBS_CODE_1="$(curl -ksS -o /dev/null -w '%{http_code}' "https://localhost:${HTTPS_PORT}/api/v1/clubs")"
+CLUBS_CODE_1="$(curl -ksS -u "${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}" -o /dev/null -w '%{http_code}' "https://localhost:${HTTPS_PORT}/api/v1/clubs")"
 DOWN_SECS_1="$(grep -cv '^200$' "$PROBE1_LOG" || true)"
 echo "Bad-response rollback result: exit=$RC_BAD_RESP, running_image=$RUNNING_IMAGE_1, /api/v1/clubs=$CLUBS_CODE_1, measured_downtime=${DOWN_SECS_1}s"
 if [ "$RUNNING_IMAGE_1" != "$GOOD_BACKEND_IMAGE" ] || [ "$CLUBS_CODE_1" != "200" ]; then
@@ -177,7 +182,7 @@ if [ "$RC_CRASH" -eq 0 ]; then
 fi
 
 RUNNING_IMAGE_2="$(docker inspect -f '{{.Config.Image}}' "$("$INFRA_DIR/scripts/compose.sh" --env-file "$ENV_FILE" --compose-file "$COMPOSE_FILE" --state-dir "$STATE_DIR" -- ps -q backend)")"
-CLUBS_CODE_2="$(curl -ksS -o /dev/null -w '%{http_code}' "https://localhost:${HTTPS_PORT}/api/v1/clubs")"
+CLUBS_CODE_2="$(curl -ksS -u "${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}" -o /dev/null -w '%{http_code}' "https://localhost:${HTTPS_PORT}/api/v1/clubs")"
 DOWN_SECS_2="$(grep -cv '^200$' "$PROBE2_LOG" || true)"
 echo "Crash-on-start rollback result: exit=$RC_CRASH, running_image=$RUNNING_IMAGE_2, /api/v1/clubs=$CLUBS_CODE_2, measured_downtime=${DOWN_SECS_2}s"
 if [ "$RUNNING_IMAGE_2" != "$GOOD_BACKEND_IMAGE" ] || [ "$CLUBS_CODE_2" != "200" ]; then

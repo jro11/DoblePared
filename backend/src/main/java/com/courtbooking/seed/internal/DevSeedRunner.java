@@ -2,12 +2,12 @@ package com.courtbooking.seed.internal;
 
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
-import org.springframework.context.annotation.Profile;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.stereotype.Component;
 
-/** Populates the local development dataset on startup when the {@code dev} profile is active. */
+/** Populates the sample dataset on startup in {@code dev} or when {@code app.demo-enabled=true}. */
 @Component
-@Profile("dev & !prod")
+@Conditional(SeedEnabledCondition.class)
 class DevSeedRunner implements ApplicationRunner {
 
     private final DevSeed devSeed;
