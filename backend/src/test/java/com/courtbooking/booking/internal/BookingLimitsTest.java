@@ -198,36 +198,12 @@ class BookingLimitsTest extends BookingScenario {
      * advancing the test clock by 10 minutes refills the attempt window while keeping all 10 holds live.
      */
     @Test
-    void ac_11_09_eleventhLiveHoldFromSameIpIsRejectedAndFreedByPayExpireCancelOrError() {
+    void ac_11_09_eleventhLiveHoldFromSameIpIsRejectedAndAllowsRepeatedKey() {
         String ip = "198.51.100.40";
-        String otherSlug = "club-norte";
-        UUID otherClub = openClub(otherSlug, "Club Norte");
-        jdbc.sql("UPDATE club SET hold_minutes = 20").update();
+        TenHolds setup = fillTenLiveHolds(ip);
 
-        List<SlotTarget> slots = freeSlots(20, otherSlug, otherClub);
-        List<UUID> holdIds = new ArrayList<>();
-        UUID firstKey = UUID.randomUUID();
-        Answer firstAnswer = null;
-
-        for (int i = 0; i < 10; i++) {
-            UUID key = (i == 0) ? firstKey : UUID.randomUUID();
-            SlotTarget slot = slots.get(i);
-            Answer answer = send(bookingRequestFrom(ip, slot.slug(), key,
-                    body(slot.courtId(), slot.startsAt(), "Player " + i, "h" + i + "@example.com")));
-            assertThat(answer.status()).isEqualTo(201);
-            if (i == 0) {
-                firstAnswer = answer;
-            }
-            holdIds.add(bookingId(answer));
-        }
-
-        // Advance 10 minutes: attempt bucket refills completely, all 10 holds still have 10 minutes left.
-        clock.advance(Duration.ofMinutes(10));
-
-        // 11th live hold from the same IP with a fresh email is rejected with RATE_LIMITED.
-        SlotTarget eleventhSlot = slots.get(10);
-        Answer eleventh = send(bookingRequestFrom(ip, eleventhSlot.slug(), UUID.randomUUID(),
-                body(eleventhSlot.courtId(), eleventhSlot.startsAt(), "Player 10", "h10@example.com")));
+        SlotTarget eleventhSlot = setup.slots().get(10);
+        Answer eleventh = bookSlot(ip, eleventhSlot, UUID.randomUUID(), "h10@example.com");
         assertThat(eleventh.status()).isEqualTo(429);
         assertThat(eleventh.code()).isEqualTo("RATE_LIMITED");
         assertThat(count("booking")).isEqualTo(10);
@@ -235,68 +211,142 @@ class BookingLimitsTest extends BookingScenario {
         assertThat(payments.checkouts).hasSize(10);
 
         // Repeated Idempotency-Key still gets its first answer while the IP is at 10 live holds.
-        SlotTarget firstSlot = slots.get(0);
-        Answer repeated = send(bookingRequestFrom(ip, firstSlot.slug(), firstKey,
-                body(firstSlot.courtId(), firstSlot.startsAt(), "Player 0", "h0@example.com")));
-        assertThat(repeated).isEqualTo(firstAnswer);
+        Answer repeated = bookSlot(ip, setup.slots().get(0), setup.firstKey(), "h0@example.com");
+        assertThat(repeated).isEqualTo(setup.firstAnswer());
 
-        // A rolled-back confirmation/expiration/cancellation must NOT free the IP hold slot.
+        // Another IP can still book.
+        assertThat(bookSlot("198.51.100.41", setup.slots().get(11), UUID.randomUUID(), "other@example.com").status())
+                .isEqualTo(201);
+
+        // A rolled-back confirmation/expiration/cancellation must NOT free an IP hold place.
         assertThatThrownBy(() -> inTransaction(() -> {
-            publisher.publishEvent(new BookingConfirmed(holdIds.get(0), club, court, TODAY.plusDays(1)));
-            publisher.publishEvent(new BookingExpired(holdIds.get(1), club, court, TODAY.plusDays(1)));
-            publisher.publishEvent(new BookingCancelled(holdIds.get(2), club, court, TODAY.plusDays(1),
+            publisher.publishEvent(new BookingConfirmed(setup.holdIds().get(0), club, court, TODAY.plusDays(1)));
+            publisher.publishEvent(new BookingExpired(setup.holdIds().get(1), club, court, TODAY.plusDays(1)));
+            publisher.publishEvent(new BookingCancelled(setup.holdIds().get(2), club, court, TODAY.plusDays(1),
                     CancelledBy.CUSTOMER, false));
             throw new IllegalStateException("rollback");
         })).hasMessage("rollback");
-        assertThat(send(bookingRequestFrom(ip, eleventhSlot.slug(), UUID.randomUUID(),
-                body(eleventhSlot.courtId(), eleventhSlot.startsAt(), "Player 10", "h10@example.com"))).code())
+        assertThat(bookSlot(ip, eleventhSlot, UUID.randomUUID(), "h10@example.com").code())
+                .isEqualTo("RATE_LIMITED");
+    }
+
+    @Test
+    void ac_11_09_payingALiveHoldFreesOneIpHoldPlaceWithoutDoubleFree() {
+        String ip = "198.51.100.41";
+        TenHolds setup = fillTenLiveHolds(ip);
+        assertThat(bookSlot(ip, setup.slots().get(10), UUID.randomUUID(), "h10@example.com").code())
                 .isEqualTo("RATE_LIMITED");
 
-        // 1) Paid: approving hold 0 frees one slot; duplicate release event must not free a second slot.
-        approve(holdIds.get(0));
-        inTransaction(() -> publisher.publishEvent(new BookingCancelled(holdIds.get(0), club, court,
-                TODAY.plusDays(1), CancelledBy.CUSTOMER, true)));
-        Answer afterPay = send(bookingRequestFrom(ip, eleventhSlot.slug(), UUID.randomUUID(),
-                body(eleventhSlot.courtId(), eleventhSlot.startsAt(), "Player 10", "h10@example.com")));
-        assertThat(afterPay.status()).isEqualTo(201);
-        SlotTarget twelfthSlot = slots.get(11);
-        assertThat(send(bookingRequestFrom(ip, twelfthSlot.slug(), UUID.randomUUID(),
-                body(twelfthSlot.courtId(), twelfthSlot.startsAt(), "Player 11", "h11@example.com"))).code())
-                .isEqualTo("RATE_LIMITED");
-
-        // 2) Expired via payment rejection: frees one slot.
-        reject(holdIds.get(1));
-        Answer afterReject = send(bookingRequestFrom(ip, twelfthSlot.slug(), UUID.randomUUID(),
-                body(twelfthSlot.courtId(), twelfthSlot.startsAt(), "Player 11", "h11@example.com")));
-        assertThat(afterReject.status()).isEqualTo(201);
-        SlotTarget thirteenthSlot = slots.get(12);
-        assertThat(send(bookingRequestFrom(ip, thirteenthSlot.slug(), UUID.randomUUID(),
-                body(thirteenthSlot.courtId(), thirteenthSlot.startsAt(), "Player 12", "h12@example.com"))).code())
-                .isEqualTo("RATE_LIMITED");
-
-        // 3) Cancelled: frees one slot.
-        inTransaction(() -> publisher.publishEvent(new BookingCancelled(holdIds.get(2), club, court,
-                TODAY.plusDays(1), CancelledBy.CLUB, false)));
-        Answer afterCancel = send(bookingRequestFrom(ip, thirteenthSlot.slug(), UUID.randomUUID(),
-                body(thirteenthSlot.courtId(), thirteenthSlot.startsAt(), "Player 12", "h12@example.com")));
-        assertThat(afterCancel.status()).isEqualTo(201);
-        SlotTarget fourteenthSlot = slots.get(13);
-        assertThat(send(bookingRequestFrom(ip, fourteenthSlot.slug(), UUID.randomUUID(),
-                body(fourteenthSlot.courtId(), fourteenthSlot.startsAt(), "Player 13", "h13@example.com"))).code())
-                .isEqualTo("RATE_LIMITED");
-
-        // 4) Provider failure after hold creation frees the IP hold slot immediately.
-        clock.advance(Duration.ofMinutes(10).minusSeconds(1));
-        approve(holdIds.get(3));
-        clock.advance(Duration.ofSeconds(1)); // Attempt window refills; hold 4..9 also expire on the clock now.
-
-        // Verify clock expiry without running the maintenance job freed expired holds.
-        assertThat(jdbc.sql("SELECT status FROM booking WHERE id = :id")
-                .param("id", holdIds.get(4)).query(String.class).single()).isEqualTo("PENDING_PAYMENT");
-        SlotTarget fifteenthSlot = slots.get(14);
-        assertThat(send(bookingRequestFrom(ip, fifteenthSlot.slug(), UUID.randomUUID(),
-                body(fifteenthSlot.courtId(), fifteenthSlot.startsAt(), "Player 14", "h14@example.com"))).status())
+        // Paying one hold alone frees one IP hold place.
+        approve(setup.holdIds().get(0));
+        assertThat(bookSlot(ip, setup.slots().get(10), UUID.randomUUID(), "h10@example.com").status())
                 .isEqualTo(201);
+        assertThat(bookSlot(ip, setup.slots().get(11), UUID.randomUUID(), "h11@example.com").code())
+                .isEqualTo("RATE_LIMITED");
+
+        // A second release event for that same already-paid booking must not free another place.
+        inTransaction(() -> publisher.publishEvent(new BookingCancelled(setup.holdIds().get(0), club, court,
+                TODAY.plusDays(1), CancelledBy.CUSTOMER, true)));
+        assertThat(bookSlot(ip, setup.slots().get(11), UUID.randomUUID(), "h11@example.com").code())
+                .isEqualTo("RATE_LIMITED");
+    }
+
+    @Test
+    void ac_11_09_rejectingPaymentFreesOneIpHoldPlace() {
+        String ip = "198.51.100.42";
+        TenHolds setup = fillTenLiveHolds(ip);
+        assertThat(bookSlot(ip, setup.slots().get(10), UUID.randomUUID(), "h10@example.com").code())
+                .isEqualTo("RATE_LIMITED");
+
+        reject(setup.holdIds().get(0));
+        assertThat(bookSlot(ip, setup.slots().get(10), UUID.randomUUID(), "h10@example.com").status())
+                .isEqualTo(201);
+        assertThat(bookSlot(ip, setup.slots().get(11), UUID.randomUUID(), "h11@example.com").code())
+                .isEqualTo("RATE_LIMITED");
+    }
+
+    @Test
+    void ac_11_09_cancellingALiveHoldFreesOneIpHoldPlace() {
+        String ip = "198.51.100.43";
+        TenHolds setup = fillTenLiveHolds(ip);
+        assertThat(bookSlot(ip, setup.slots().get(10), UUID.randomUUID(), "h10@example.com").code())
+                .isEqualTo("RATE_LIMITED");
+
+        inTransaction(() -> publisher.publishEvent(new BookingCancelled(setup.holdIds().get(0), club, court,
+                TODAY.plusDays(1), CancelledBy.CLUB, false)));
+        assertThat(bookSlot(ip, setup.slots().get(10), UUID.randomUUID(), "h10@example.com").status())
+                .isEqualTo(201);
+        assertThat(bookSlot(ip, setup.slots().get(11), UUID.randomUUID(), "h11@example.com").code())
+                .isEqualTo("RATE_LIMITED");
+    }
+
+    /**
+     * Proves a hold stops counting at {@code hold_expires_at} by the clock alone, with no job and
+     * no payment/cancel event. Hold 0 expires at t+20m while holds 1..9 expire at t+21m; the
+     * 10-minute attempt window refills at t+10m (and t+20m), so attempts never cause the rejection.
+     */
+    @Test
+    void ac_11_09_holdExpiringByClockAloneBeforeJobRunsFreesIpHoldPlace() {
+        String ip = "198.51.100.44";
+        String otherSlug = "club-norte";
+        UUID otherClub = openClub(otherSlug, "Club Norte");
+        jdbc.sql("UPDATE club SET hold_minutes = 20").update();
+        List<SlotTarget> slots = freeSlots(13, otherSlug, otherClub);
+
+        // t = 0m: hold 0 (expires at t + 20m).
+        assertThat(bookSlot(ip, slots.get(0), UUID.randomUUID(), "h0@example.com").status()).isEqualTo(201);
+        // t = 1m: holds 1..9 (expire at t + 21m).
+        clock.advance(Duration.ofMinutes(1));
+        for (int i = 1; i < 10; i++) {
+            assertThat(bookSlot(ip, slots.get(i), UUID.randomUUID(), "h" + i + "@example.com").status())
+                    .isEqualTo(201);
+        }
+
+        // t = 19m59s: attempt bucket refilled at t = 10m (10 attempts free), all 10 holds still live.
+        clock.advance(Duration.ofMinutes(19).minusSeconds(1));
+        assertThat(bookSlot(ip, slots.get(10), UUID.randomUUID(), "h10@example.com").code())
+                .isEqualTo("RATE_LIMITED");
+
+        // t = 20m00s: hold 0 ran out by the clock alone; all 10 rows in DB are still PENDING_PAYMENT.
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(jdbc.sql("SELECT count(*) FROM booking WHERE status = 'PENDING_PAYMENT'")
+                .query(Long.class).single()).isEqualTo(10);
+
+        // Exactly one place freed (hold 0); holds 1..9 plus this new one fill the 10-hold cap again.
+        assertThat(bookSlot(ip, slots.get(10), UUID.randomUUID(), "h10@example.com").status()).isEqualTo(201);
+        assertThat(bookSlot(ip, slots.get(11), UUID.randomUUID(), "h11@example.com").code())
+                .isEqualTo("RATE_LIMITED");
+    }
+
+    private TenHolds fillTenLiveHolds(String ip) {
+        String otherSlug = "club-norte";
+        UUID otherClub = openClub(otherSlug, "Club Norte");
+        jdbc.sql("UPDATE club SET hold_minutes = 20").update();
+
+        List<SlotTarget> slots = freeSlots(15, otherSlug, otherClub);
+        List<UUID> holdIds = new ArrayList<>();
+        UUID firstKey = UUID.randomUUID();
+        Answer firstAnswer = null;
+        for (int i = 0; i < 10; i++) {
+            UUID key = (i == 0) ? firstKey : UUID.randomUUID();
+            Answer answer = bookSlot(ip, slots.get(i), key, "h" + i + "@example.com");
+            assertThat(answer.status()).isEqualTo(201);
+            if (i == 0) {
+                firstAnswer = answer;
+            }
+            holdIds.add(bookingId(answer));
+        }
+        // Advance 10 minutes: attempt bucket refills completely, all 10 holds still have 10 minutes left.
+        clock.advance(Duration.ofMinutes(10));
+        return new TenHolds(slots, holdIds, firstKey, firstAnswer);
+    }
+
+    private Answer bookSlot(String ip, SlotTarget slot, UUID key, String email) {
+        return send(bookingRequestFrom(ip, slot.slug(), key,
+                body(slot.courtId(), slot.startsAt(), "Player", email)));
+    }
+
+    private record TenHolds(List<SlotTarget> slots, List<UUID> holdIds, UUID firstKey, Answer firstAnswer) {
     }
 
     @Test
