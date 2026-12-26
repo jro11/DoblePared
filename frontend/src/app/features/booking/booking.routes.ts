@@ -1,6 +1,8 @@
 import { Routes } from '@angular/router';
 import { provideTranslocoScope } from '@jsverse/transloco';
-import { PlaceholderPageComponent } from '../../shared/ui/placeholder-page/placeholder-page.component';
+import { BookingCheckoutPageComponent } from './booking-checkout-page.component';
+import { BookingDetailPageComponent } from './booking-detail-page.component';
+import { BookingStatusPageComponent } from './booking-status-page.component';
 
 export const BOOKING_ROUTES: Routes = [
   {
@@ -10,20 +12,17 @@ export const BOOKING_ROUTES: Routes = [
       {
         path: 'reservar',
         title: 'booking:checkout.title',
-        component: PlaceholderPageComponent,
-        data: { headingKey: 'booking.checkout.heading' },
+        component: BookingCheckoutPageComponent,
       },
       {
         path: 'reserva/:reference/estado',
         title: 'booking:status.title',
-        component: PlaceholderPageComponent,
-        data: { headingKey: 'booking.status.heading' },
+        component: BookingStatusPageComponent,
       },
       {
         path: 'reserva/:reference',
         title: 'booking:detail.title',
-        component: PlaceholderPageComponent,
-        data: { headingKey: 'booking.detail.heading' },
+        component: BookingDetailPageComponent,
       },
     ],
   },

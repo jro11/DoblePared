@@ -40,8 +40,9 @@ Each journey runs four times: 390 and 1280 px, in Spanish and in English, with t
 |---|---|---|
 | `clubs` | `/clubes` with the sample data, filter by sport, change of language, way to the page of the club | Clubs, layout, shared components, translations |
 | `payment` | A real booking made through the API, the simulated checkout, paying (confirmed) and rejecting (expired) | Booking, payments, `/dev/checkout` |
+| `booking` | Full booking flow from `/clubes` and `/c/club-demo` through `/reservar`, simulated payment, `/reserva/:ref/estado` confirmation, `/reserva/:ref` detail, and cancellation | Booking screens, checkout, status, detail, cancellation |
 
-Not covered, because it does not exist yet on `develop`: the page of the club, the screens to book and to see a booking, the account screens, the home page, the panel of the club and the emails.
+Not covered, because it does not exist yet on `develop`: the account screens, the home page, the panel of the club and the emails.
 
 **Your feature is not in the table?** Add `.claude/skills/verify/journeys/<feature>.mjs` and its row here, and take it out of the list above. Copy the shape of `clubs.mjs`: a function that receives `page`, `api` (calls the API with the cookies of the browser), `shot(name)`, `expect`, `lang` and `width`. Go the way a person goes, with clicks and not with addresses, and take a screenshot of each screen you changed.
 
