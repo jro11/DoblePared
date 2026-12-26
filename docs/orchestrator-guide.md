@@ -7,11 +7,11 @@ Update *Where we are* at the end of each day and at each gate.
 ## Where we are
 
 - **Phase 0:** finished. Gate 0 approved by the owner on 2026-12-22.
-- **Phase 1:** see the board. T-107 (PR 26) goes back for the two columns; T-109 (PR 28) is reviewed and waits for the owner's merge.
+- **Phase 1:** see the board. T-107, T-109, T-112 and T-113 were merged by 2026-12-26 and T-110 started that day. What is left is T-110, T-111 and T-108.
 - **Name:** the product is Doble Pared since 2026-12-23 (PR 23). The first migration changed with it, so a local database from before must be created again.
 - **Order decided by the owner on 2026-12-23:** T-112 (bugs of the review), T-110 (limits) and T-111 (going back), one after another because they share files; T-113 (closed demo) beside them when T-109 is merged; then T-108. Nothing is deployed: there will be one server, only for the demo.
 - **After T-108:** prepare **Gate 1 and stop**.
-- The owner saw the screens of T-102, T-105 and T-107 on 2026-12-23. New screenshots of T-107, and T-111 running, before asking for those merges.
+- The owner saw the screens of T-102, T-105 and T-107 on 2026-12-23. They approved the two columns of T-107 on 2026-12-26. Show them T-111 running before asking for its merge.
 - To suggest to the owner at gate 1: make `E2E` a required check of `develop`. Today it runs but does not block.
 
 ## The owner

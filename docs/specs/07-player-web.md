@@ -84,6 +84,8 @@ The provider sends the player back without the manage token, and on a phone ofte
 
 Everything about the booking, its state and, if possible, "Cancelar reserva". The dialog says exactly what will be refunded before confirming.
 
+A booking that is `CANCELLED` or `EXPIRED` does not show what is paid at the club, here or in `/estado`: nothing is owed any more. The price and what happened to the deposit stay.
+
 ## Consumer law
 
 The footer of every page, and the home page in a visible place, has a link called **"Botón de arrepentimiento"**. Argentina's Disposición 954/2025 requires it for sales at a distance, without registration or extra steps. It leads to a form: reference and email → sends the manage link again. How the right applies to a court booked for a fixed date is a question for a professional before charging real customers.
@@ -110,3 +112,4 @@ The footer of every page, and the home page in a visible place, has a link calle
 - **AC-07-12** Each screen of the table *Going back* has the arrow with the name of its destination, and it leads there also when the page was opened from a link. From `/reservar`, the day and the sport are kept.
 - **AC-07-13** After a rejected payment the player is on the schedule of that day and sport, with the message, without pressing anything else.
 - **AC-07-14** From the waiting screen, "Cancelar y elegir otro horario" leaves the player on the schedule of that day and sport, with the slot free. If the payment was approved in the meantime, the confirmation is shown.
+- **AC-07-15** A cancelled or expired booking does not show an amount to pay at the club, on any of its two pages.
