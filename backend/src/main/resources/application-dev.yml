@@ -29,6 +29,9 @@ app:
     from: ${APP_MAIL_FROM:no-reply@doblepared.local}
   bookings:
     limits:
+      # Local development shares loopback across manual testing and browser journeys.
+      live-holds-per-ip: 100
+      attempts-per-ip-per-ten-minutes: 200
       link:
         # Local development shares loopback across manual testing and browser journeys.
         per-ip-per-hour: 200

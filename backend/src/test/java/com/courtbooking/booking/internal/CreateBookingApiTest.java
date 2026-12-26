@@ -15,6 +15,9 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 // A repeated key waits by the clock of the application, which stands still here: fail, do not hang.
 @Timeout(30)
@@ -144,8 +147,10 @@ class CreateBookingApiTest extends BookingScenario {
             throw new ProcessDied();
         };
         UUID key = UUID.randomUUID();
-        assertThatThrownBy(() -> onlineBookings.create(new OnlineBookings.Request(SLUG, key, court, SIX_PM,
-                "Ana Pérez", "ana@example.com", "+54 351 555 0000", "es"))).isInstanceOf(ProcessDied.class);
+        assertThatThrownBy(() -> withRemoteAddr("198.51.100.1", () -> onlineBookings.create(
+                new OnlineBookings.Request(SLUG, key, court, SIX_PM,
+                        "Ana Pérez", "ana@example.com", "+54 351 555 0000", "es"))))
+                .isInstanceOf(ProcessDied.class);
         payments.findsTheCheckoutLater(jdbc.sql("SELECT id FROM booking").query(UUID.class).single());
 
         clock.advance(Duration.ofMinutes(10).minusSeconds(1));
@@ -240,12 +245,14 @@ class CreateBookingApiTest extends BookingScenario {
         OnlineBookings.Request request = new OnlineBookings.Request(SLUG, UUID.randomUUID(), court, SIX_PM,
                 "Ana Pérez", "ana@example.com", "+54 351 555 0000", "es");
 
-        assertThatThrownBy(() -> onlineBookings.create(request)).isInstanceOf(ProcessDied.class);
+        assertThatThrownBy(() -> withRemoteAddr("198.51.100.1", () -> onlineBookings.create(request)))
+                .isInstanceOf(ProcessDied.class);
 
         assertThat(slotStatus(SIX_PM)).isEqualTo("HELD");
         clock.advance(Duration.ofMinutes(10));
         // A retry with the same key: there will never be a checkout for that booking.
-        assertThatThrownBy(() -> onlineBookings.create(request)).hasMessage("PAYMENT_PROVIDER_UNAVAILABLE");
+        assertThatThrownBy(() -> withRemoteAddr("198.51.100.1", () -> onlineBookings.create(request)))
+                .hasMessage("PAYMENT_PROVIDER_UNAVAILABLE");
         // The repeated request never releases what the first one holds: only the job does.
         assertThat(jdbc.sql("SELECT status FROM booking").query(String.class).single()).isEqualTo("PENDING_PAYMENT");
         maintenance.expireRunOutHolds();
@@ -360,5 +367,16 @@ class CreateBookingApiTest extends BookingScenario {
                 .param("date", TODAY.plusDays(1).toString()));
         List<String> statuses = day.read("$.courts[0].slots[?(@.startsAt == '" + startsAt + "')].status");
         return statuses.getFirst();
+    }
+
+    private static void withRemoteAddr(String remoteAddr, Runnable action) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setRemoteAddr(remoteAddr);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        try {
+            action.run();
+        } finally {
+            RequestContextHolder.resetRequestAttributes();
+        }
     }
 }

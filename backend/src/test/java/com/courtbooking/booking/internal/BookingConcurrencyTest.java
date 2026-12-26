@@ -32,8 +32,8 @@ class BookingConcurrencyTest extends BookingScenario {
 
     @RepeatedTest(10)
     void ac_03_01_fiftyRequestsForOneSlotSellItOnce() {
-        List<Answer> answers = inParallel(50, i -> send(bookingRequest(UUID.randomUUID(),
-                body(court, SIX_PM, "Player " + i, "player" + i + "@example.com"))));
+        List<Answer> answers = inParallel(50, i -> send(bookingRequestFrom("198.51.100." + (i + 1), SLUG,
+                UUID.randomUUID(), body(court, SIX_PM, "Player " + i, "player" + i + "@example.com"))));
 
         assertThat(answers).filteredOn(answer -> answer.status() == 201).hasSize(1);
         assertThat(answers).filteredOn(answer -> answer.status() == 409).hasSize(49)

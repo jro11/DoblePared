@@ -57,6 +57,9 @@ class BookingWithPaymentsTest extends IntegrationTest {
     private BookingScenario.RecordedEvents events;
 
     @Autowired
+    private BookingRateLimiter bookingRateLimiter;
+
+    @Autowired
     private ApplicationContext context;
 
     private UUID court;
@@ -65,6 +68,7 @@ class BookingWithPaymentsTest extends IntegrationTest {
     void openTheClub() {
         provider.reset();
         checkoutPage.reset();
+        bookingRateLimiter.clear();
         events.all.clear();
         UUID club = data.club().slug(BookingScenario.SLUG).insert();
         court = data.court(club).insert();
