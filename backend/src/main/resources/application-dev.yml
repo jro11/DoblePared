@@ -27,5 +27,10 @@ app:
   manage-token-secret: ${APP_MANAGE_TOKEN_SECRET:local-development-only-secret-not-for-production}
   mail:
     from: ${APP_MAIL_FROM:no-reply@doblepared.local}
+  bookings:
+    limits:
+      link:
+        # Local development shares loopback across manual testing and browser journeys.
+        per-ip-per-hour: 200
   payments:
     provider: ${APP_PAYMENTS_PROVIDER:fake}

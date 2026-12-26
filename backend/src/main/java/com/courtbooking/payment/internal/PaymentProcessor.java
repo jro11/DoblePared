@@ -138,7 +138,7 @@ public class PaymentProcessor {
                 if (current != PaymentStatus.CHARGED_BACK) {
                     store.setStatus(payment.id(), PaymentStatus.CHARGED_BACK, clock.instant());
                     // The money already left: a refund still pending would send it twice.
-                    store.closeRefund(payment.id(), clock.instant(), "Not sent: the payment is CHARGED_BACK");
+                    store.closeRefund(payment.id(), "Not sent: the payment is CHARGED_BACK");
                     events.publishEvent(new PaymentChargedBack(payment.id(), payment.bookingId()));
                 }
             }

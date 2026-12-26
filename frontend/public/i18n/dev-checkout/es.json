@@ -10,6 +10,8 @@
   "rejected": "El pago simulado se rechazó. Ya podés cerrar esta página.",
   "notFoundTitle": "No encontramos esa orden",
   "notFoundDescription": "Puede que el link esté mal o que el simulador se haya reiniciado. Reservá el horario de nuevo.",
+  "conflictTitle": "Esta orden ya terminó",
+  "conflictDescription": "El pago ya se resolvió de otra manera y no se puede cambiar. Revisá el estado de tu reserva.",
   "errorTitle": "No pudimos terminar el pago",
   "errorDescription": "Probá de nuevo en un momento."
 }

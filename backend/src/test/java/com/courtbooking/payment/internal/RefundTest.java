@@ -133,6 +133,9 @@ class RefundTest extends PaymentTest {
         assertThat(status(held)).isEqualTo(PaymentStatus.PAID);
         assertThat(booking.received(RefundFailed.class))
                 .containsExactly(new RefundFailed(refundId(held), held.bookingId()));
+        RefundView failed = payments.ofBooking(held.bookingId()).flatMap(PaymentView::refund).orElseThrow();
+        assertThat(failed.status()).isEqualTo(RefundStatus.FAILED);
+        assertThat(failed.completedAt()).isEmpty();
     }
 
     @Test
@@ -368,6 +371,9 @@ class RefundTest extends PaymentTest {
         assertThat(refundColumn(held, "last_error")).contains("CHARGED_BACK");
         assertThat(booking.received(RefundFailed.class)).isEmpty();
         assertThat(booking.received(PaymentChargedBack.class)).hasSize(1);
+        RefundView closed = payments.ofBooking(held.bookingId()).flatMap(PaymentView::refund).orElseThrow();
+        assertThat(closed.status()).isEqualTo(RefundStatus.FAILED);
+        assertThat(closed.completedAt()).isEmpty();
     }
 
     @Test

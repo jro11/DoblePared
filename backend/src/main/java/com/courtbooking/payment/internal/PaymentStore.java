@@ -270,26 +270,24 @@ class PaymentStore {
      * True the one time the refund is given up. Like {@link #retryRefund}, ignored when
      * another process claimed the refund again in the meantime.
      */
-    boolean failRefund(DueRefund refund, Instant now, String error) {
+    boolean failRefund(DueRefund refund, String error) {
         return jdbc.sql("""
-                        UPDATE refund SET status = 'FAILED', completed_at = :now, last_error = :error
+                        UPDATE refund SET status = 'FAILED', last_error = :error
                         WHERE id = :id AND status = 'PENDING' AND attempts = :attempts
                         """)
                 .param("id", refund.id())
                 .param("attempts", refund.attempts())
-                .param("now", utc(now))
                 .param("error", error)
                 .update() == 1;
     }
 
     /** Ends a pending refund that must not be sent. Nobody is told: it is not owed any more. */
-    void closeRefund(UUID paymentId, Instant now, String reason) {
+    void closeRefund(UUID paymentId, String reason) {
         jdbc.sql("""
-                        UPDATE refund SET status = 'FAILED', completed_at = :now, last_error = :reason
+                        UPDATE refund SET status = 'FAILED', last_error = :reason
                         WHERE payment_id = :paymentId AND status = 'PENDING'
                         """)
                 .param("paymentId", paymentId)
-                .param("now", utc(now))
                 .param("reason", reason)
                 .update();
     }
@@ -370,8 +368,11 @@ class PaymentStore {
         if (status == null) {
             return Optional.empty();
         }
-        return Optional.of(new RefundView(RefundStatus.valueOf(status), row.getLong("refund_amount_cents"),
-                Optional.ofNullable(instant(row, "completed_at"))));
+        RefundStatus refundStatus = RefundStatus.valueOf(status);
+        Optional<Instant> completedAt = refundStatus == RefundStatus.SUCCEEDED
+                ? Optional.ofNullable(instant(row, "completed_at"))
+                : Optional.empty();
+        return Optional.of(new RefundView(refundStatus, row.getLong("refund_amount_cents"), completedAt));
     }
 
     private static PaymentRow payment(ResultSet row, int number) throws SQLException {

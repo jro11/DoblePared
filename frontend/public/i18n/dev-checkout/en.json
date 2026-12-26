@@ -10,6 +10,8 @@
   "rejected": "The simulated payment was rejected. You can close this page.",
   "notFoundTitle": "We couldn't find that order",
   "notFoundDescription": "The link may be wrong, or the simulator was restarted. Book the time slot again.",
+  "conflictTitle": "This order has already ended",
+  "conflictDescription": "This payment was already resolved a different way and cannot be changed. Check your booking status.",
   "errorTitle": "We couldn't finish the payment",
   "errorDescription": "Try again in a moment."
 }

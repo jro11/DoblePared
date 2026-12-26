@@ -8,6 +8,7 @@ import com.courtbooking.api.model.BookingLinkRequest;
 import com.courtbooking.api.model.BookingStatus;
 import com.courtbooking.api.model.CreateBookingRequest;
 import com.courtbooking.api.model.Refund;
+import com.courtbooking.api.model.RefundStatus;
 import com.courtbooking.club.ClubInfo;
 import com.courtbooking.payment.PaymentView;
 import com.courtbooking.payment.RefundView;
@@ -78,7 +79,9 @@ class BookingsController implements BookingsApi {
 
     private static Refund toRefund(RefundView view) {
         Refund refund = new Refund(view.amountCents(), view.status());
-        view.completedAt().ifPresent(completedAt -> refund.setCompletedAt(utc(completedAt)));
+        if (view.status() == RefundStatus.SUCCEEDED) {
+            view.completedAt().ifPresent(completedAt -> refund.setCompletedAt(utc(completedAt)));
+        }
         return refund;
     }
 

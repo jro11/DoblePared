@@ -1,5 +1,6 @@
 package com.courtbooking.identity.internal;
 
+import com.courtbooking.shared.ClientIp;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
@@ -25,15 +26,17 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 class HttpSessionManager {
 
     private final FindByIndexNameSessionRepository<? extends Session> sessions;
+    private final ClientIp clientIp;
     private final SecurityContextRepository securityContextRepository = new HttpSessionSecurityContextRepository();
 
-    HttpSessionManager(FindByIndexNameSessionRepository<? extends Session> sessions) {
+    HttpSessionManager(FindByIndexNameSessionRepository<? extends Session> sessions, ClientIp clientIp) {
         this.sessions = sessions;
+        this.clientIp = clientIp;
     }
 
     /** Direct remote address only; never reads X-Forwarded-For (T-109 configures trusted proxy). */
     String clientIp() {
-        return currentRequest().getRemoteAddr();
+        return clientIp.current();
     }
 
     void signIn(UUID userId) {

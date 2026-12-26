@@ -33,10 +33,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.postgresql.util.PSQLException;
+import org.postgresql.util.ServerErrorMessage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -146,6 +149,24 @@ class ErrorHandlingTest extends IntegrationTest {
                             """)
                     .param("email", "private.person@example.com")
                     .update();
+        }
+
+        /** PostgreSQL in Spanish writes guillemets around the constraint name in the message. */
+        @GetMapping("/dev/probe/overlap-spanish")
+        void overlapInSpanish() {
+            ServerErrorMessage serverError = new ServerErrorMessage(
+                    "SERROR\0C23P01\0Mla fila en conflicto viola la restricción de exclusión «booking_no_overlap»\0"
+                            + "nbooking_no_overlap\0");
+            throw new DataIntegrityViolationException("overlap", new PSQLException(serverError));
+        }
+
+        /** Another exclusion constraint must stay INTERNAL_ERROR even if the text mentions booking_no_overlap. */
+        @GetMapping("/dev/probe/other-exclusion")
+        void otherExclusion() {
+            ServerErrorMessage serverError = new ServerErrorMessage(
+                    "SERROR\0C23P01\0Mconflicting key value violates exclusion constraint \"other_constraint\" "
+                            + "(not \"booking_no_overlap\")\0nother_constraint\0");
+            throw new DataIntegrityViolationException("other", new PSQLException(serverError));
         }
     }
 
@@ -257,6 +278,16 @@ class ErrorHandlingTest extends IntegrationTest {
                 .insert();
 
         problem(mvc.perform(post(PROBE + path).with(csrf()).param("id", later.toString())), 409, "SLOT_TAKEN");
+    }
+
+    @Test
+    void spanishPostgreSqlOverlapBecomesSlotTaken() throws Exception {
+        problem(mvc.perform(get(PROBE + "/overlap-spanish")), 409, "SLOT_TAKEN");
+    }
+
+    @Test
+    void anotherExclusionConstraintIsNotTakenForSlotTaken() throws Exception {
+        problem(mvc.perform(get(PROBE + "/other-exclusion")), 500, "INTERNAL_ERROR");
     }
 
     @Test

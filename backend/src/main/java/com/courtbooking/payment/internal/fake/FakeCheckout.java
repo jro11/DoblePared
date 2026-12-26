@@ -38,11 +38,20 @@ public class FakeCheckout {
         this.json = json;
     }
 
-    /** False when the provider has no such order. */
-    public boolean resolve(String orderId, boolean approved) {
-        Optional<OrderStatus> status = gateway.resolve(orderId, approved);
-        status.ifPresent(now -> send(orderId, now));
-        return status.isPresent();
+    public enum Resolution { RESOLVED, NOT_FOUND, CONFLICT }
+
+    /** Resolves an order; repeating the same outcome succeeds, an opposite or other final state conflicts. */
+    public Resolution resolve(String orderId, boolean approved) {
+        OrderStatus desired = approved ? OrderStatus.PAID : OrderStatus.FAILED;
+        Optional<OrderStatus> actual = gateway.resolve(orderId, approved);
+        if (actual.isEmpty()) {
+            return Resolution.NOT_FOUND;
+        }
+        if (actual.get() != desired) {
+            return Resolution.CONFLICT;
+        }
+        send(orderId, actual.get());
+        return Resolution.RESOLVED;
     }
 
     /** How many times each notification arrives; 0 means it is lost. */

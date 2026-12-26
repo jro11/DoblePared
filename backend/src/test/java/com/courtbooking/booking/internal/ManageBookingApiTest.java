@@ -18,9 +18,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+@ExtendWith(OutputCaptureExtension.class)
 class ManageBookingApiTest extends BookingScenario {
 
     private static final Instant SIX_PM = tomorrowAt("18:00");
@@ -261,6 +266,131 @@ class ManageBookingApiTest extends BookingScenario {
         assertThat(reader.get(manual).refundableUntil()).isEqualTo(SIX_PM.minus(Duration.ofHours(48)));
     }
 
+    @Test
+    void ac_03_17_atMostThreeLinkEmailsPerBookingPerHourAndResetsAfterAnHour() {
+        Held held = hold(SIX_PM);
+
+        // Non-matching requests do not consume the booking's quota.
+        for (int i = 0; i < 3; i++) {
+            assertThat(resendFrom("198.51.100.1", held.reference(), "wrong@example.com").status()).isEqualTo(204);
+        }
+        assertThat(count("outbox_message")).isZero();
+
+        for (int i = 0; i < 3; i++) {
+            assertThat(resendFrom("198.51.100.1", held.reference(), "ana@example.com").status()).isEqualTo(204);
+        }
+        assertThat(count("outbox_message")).isEqualTo(3);
+
+        // Fourth request within the hour still returns 204 and sends nothing.
+        Answer fourth = resendFrom("198.51.100.2", held.reference(), "ana@example.com");
+        assertThat(fourth.status()).isEqualTo(204);
+        assertThat(fourth.body()).isEmpty();
+        assertThat(count("outbox_message")).isEqualTo(3);
+
+        // An hour later, the link is sent again.
+        clock.advance(Duration.ofHours(1));
+        assertThat(resendFrom("198.51.100.2", held.reference(), "ana@example.com").status()).isEqualTo(204);
+        assertThat(count("outbox_message")).isEqualTo(4);
+    }
+
+    @Test
+    void ac_03_17_atMostTwentyLinkRequestsPerIpPerHourIgnoringForwardedHeaders(CapturedOutput output) {
+        Held held = hold(SIX_PM);
+        String ip = "198.51.100.10";
+
+        for (int i = 0; i < 20; i++) {
+            String reference = i == 0 ? held.reference() : "ZZZZZZZZ";
+            Answer answer = send(resendRequest(ip, reference, "ana@example.com")
+                    .header("X-Forwarded-For", "203.0.113." + (i + 1))
+                    .header("Forwarded", "for=203.0.113." + (i + 1)));
+            assertThat(answer.status()).isEqualTo(204);
+        }
+
+        Answer limited = send(resendRequest(ip, held.reference(), "ana@example.com")
+                .header("X-Forwarded-For", "203.0.113.99")
+                .header("Forwarded", "for=203.0.113.99"));
+        assertThat(limited.status()).isEqualTo(429);
+        assertThat(limited.code()).isEqualTo("RATE_LIMITED");
+
+        // Another IP can still ask and receives the link.
+        assertThat(resendFrom("198.51.100.11", held.reference(), "ana@example.com").status()).isEqualTo(204);
+        assertThat(count("outbox_message")).isEqualTo(2);
+
+        // An hour later, the first IP can ask again.
+        clock.advance(Duration.ofHours(1));
+        assertThat(resendFrom(ip, held.reference(), "ana@example.com").status()).isEqualTo(204);
+
+        // The IP is never logged.
+        assertThat(output).doesNotContain(ip);
+    }
+
+    @Test
+    void ac_03_17_linkLimitsHoldUnderParallelRequests() {
+        Held held = hold(SIX_PM);
+
+        List<Answer> perBooking = inParallel(10, index ->
+                resendFrom("198.51.100." + (100 + index), held.reference(), "ana@example.com"));
+        assertThat(perBooking).allSatisfy(answer -> assertThat(answer.status()).isEqualTo(204));
+        assertThat(count("outbox_message")).isEqualTo(3);
+
+        List<Answer> perIp = inParallel(30, index ->
+                resendFrom("198.51.100.55", "ZZZZZZZZ", "nobody@example.com"));
+        assertThat(perIp.stream().filter(answer -> answer.status() == 204).count()).isEqualTo(20);
+        assertThat(perIp.stream().filter(answer -> answer.status() == 429
+                && "RATE_LIMITED".equals(answer.code())).count()).isEqualTo(10);
+    }
+
+    @Test
+    void ac_03_18_manageLinkExpiresThirtyDaysAfterTheMatchEnds() {
+        UUID owner = data.user("player@example.com");
+        UUID someoneElse = data.user("other@example.com");
+        Answer created = send(bookingRequest(UUID.randomUUID(),
+                body(court, SIX_PM, "Pablo", "player@example.com")).with(user(owner.toString())));
+        assertThat(created.status()).isEqualTo(201);
+        String reference = created.read("$.reference");
+        String token = created.read("$.manageToken");
+        UUID id = jdbc.sql("SELECT id FROM booking WHERE reference = :reference")
+                .param("reference", reference).query(UUID.class).single();
+        approve(id);
+        Held held = new Held(id, reference, token);
+        Instant endsAt = SIX_PM.plus(Duration.ofMinutes(90));
+
+        // Exactly 30 days after the match ended: still valid.
+        clock.set(endsAt.plus(Duration.ofDays(30)));
+        assertThat(view(held).status()).isEqualTo(200);
+        assertThat(resend(reference, "player@example.com").status()).isEqualTo(204);
+        assertThat(count("outbox_message")).isEqualTo(1);
+
+        // More than 30 days after the match ended: expired.
+        clock.set(endsAt.plus(Duration.ofDays(30)).plusSeconds(1));
+        Answer expiredGet = view(held);
+        Answer wrongTokenGet = view(new Held(id, reference, "wrong"));
+        Answer unknownRefGet = view(new Held(id, "ZZZZZZZZ", token));
+        Answer expiredCancel = cancel(held);
+        assertThat(List.of(expiredGet, wrongTokenGet, unknownRefGet, expiredCancel)).allSatisfy(answer -> {
+            assertThat(answer.status()).isEqualTo(404);
+            assertThat(answer.code()).isEqualTo("NOT_FOUND");
+            assertThat(answer.body().replaceAll("\"(requestId|instance)\":\"[^\"]*\"", ""))
+                    .isEqualTo(wrongTokenGet.body().replaceAll("\"(requestId|instance)\":\"[^\"]*\"", ""));
+        });
+
+        // Asking for the link answers 204 and sends nothing.
+        assertThat(resend(reference, "player@example.com").status()).isEqualTo(204);
+        assertThat(count("outbox_message")).isEqualTo(1);
+
+        // The registered owner still sees the booking when logged in.
+        assertThat(send(get("/api/v1/bookings/{reference}", reference).with(user(owner.toString()))).status())
+                .isEqualTo(200);
+        assertThat(send(get("/api/v1/bookings/{reference}", reference)
+                .header("X-Manage-Token", token)
+                .with(user(owner.toString()))).status())
+                .isEqualTo(200);
+        assertThat(send(get("/api/v1/bookings/{reference}", reference)
+                .header("X-Manage-Token", token)
+                .with(user(someoneElse.toString()))).status())
+                .isEqualTo(404);
+    }
+
     private void deadlineOfTheClub(int hours) {
         jdbc.sql("UPDATE club SET cancellation_deadline_hours = :hours").param("hours", hours).update();
     }
@@ -269,5 +399,19 @@ class ManageBookingApiTest extends BookingScenario {
         return send(withCsrf(post("/api/v1/booking-links"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"reference\": \"%s\", \"email\": \"%s\"}".formatted(reference, email)));
+    }
+
+    private Answer resendFrom(String remoteAddr, String reference, String email) {
+        return send(resendRequest(remoteAddr, reference, email));
+    }
+
+    private static MockHttpServletRequestBuilder resendRequest(String remoteAddr, String reference, String email) {
+        return withCsrf(post("/api/v1/booking-links"))
+                .with(req -> {
+                    req.setRemoteAddr(remoteAddr);
+                    return req;
+                })
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"reference\": \"%s\", \"email\": \"%s\"}".formatted(reference, email));
     }
 }

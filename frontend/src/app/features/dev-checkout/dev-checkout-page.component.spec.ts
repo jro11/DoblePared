@@ -150,6 +150,25 @@ describe('DevCheckoutPageComponent', () => {
     expect(text()).toContain('No encontramos esa orden');
   });
 
+  it('says so when the order already ended in another way', async () => {
+    await open();
+
+    buttons()[1].click();
+    httpMock
+      .expectOne(REJECT_URL)
+      .flush({ code: 'CONFLICT', status: 409 }, { status: 409, statusText: 'Conflict' });
+    await settle();
+
+    expect(element().querySelector('app-empty-state')).not.toBeNull();
+    expect(element().querySelector('app-error-state')).toBeNull();
+    expect(text()).toContain('Esta orden ya terminó');
+
+    TestBed.inject(TranslocoService).setActiveLang('en');
+    await settle();
+
+    expect(text()).toContain('This order has already ended');
+  });
+
   it('retries the same answer after an error', async () => {
     await open();
 

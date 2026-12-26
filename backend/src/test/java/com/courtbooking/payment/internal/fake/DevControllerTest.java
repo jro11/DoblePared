@@ -60,4 +60,45 @@ class DevControllerTest extends IntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
     }
+
+    @ParameterizedTest
+    @CsvSource({"approve, PAID", "reject, FAILED"})
+    void repeatingTheSameOutcomeStillReturnsNoContent(String outcome, String expected) throws Exception {
+        UUID club = data.club().insert();
+        UUID booking = data.booking(club, data.court(club).insert()).status(BookingStatus.PENDING_PAYMENT).insert();
+        UUID payment = transaction.execute(tx -> payments.open(new NewPayment(booking, club, 720_000, "ARS")));
+        String orderId = payments.checkout(payment,
+                        new CheckoutDetails("Seña", "ana@example.com", Duration.ofMinutes(10), "K7M2QX9P"))
+                .providerOrderId();
+
+        mvc.perform(post("/api/v1/dev/fake-payments/{orderId}/{outcome}", orderId, outcome).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/api/v1/dev/fake-payments/{orderId}/{outcome}", orderId, outcome).with(csrf()))
+                .andExpect(status().isNoContent());
+
+        assertThat(jdbc.sql("SELECT status FROM payment WHERE id = :id").param("id", payment)
+                .query(String.class).single()).isEqualTo(expected);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"approve, reject, PAID", "reject, approve, FAILED"})
+    void resolvingAnOrderThatAlreadyEndedInAnotherWayReturnsConflict(String first, String opposite, String expected)
+            throws Exception {
+        UUID club = data.club().insert();
+        UUID booking = data.booking(club, data.court(club).insert()).status(BookingStatus.PENDING_PAYMENT).insert();
+        UUID payment = transaction.execute(tx -> payments.open(new NewPayment(booking, club, 720_000, "ARS")));
+        String orderId = payments.checkout(payment,
+                        new CheckoutDetails("Seña", "ana@example.com", Duration.ofMinutes(10), "K7M2QX9P"))
+                .providerOrderId();
+
+        mvc.perform(post("/api/v1/dev/fake-payments/{orderId}/{outcome}", orderId, first).with(csrf()))
+                .andExpect(status().isNoContent());
+        mvc.perform(post("/api/v1/dev/fake-payments/{orderId}/{outcome}", orderId, opposite).with(csrf()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
+
+        assertThat(jdbc.sql("SELECT status FROM payment WHERE id = :id").param("id", payment)
+                .query(String.class).single()).isEqualTo(expected);
+        assertThat(count("payment_webhook_event")).isEqualTo(1);
+    }
 }

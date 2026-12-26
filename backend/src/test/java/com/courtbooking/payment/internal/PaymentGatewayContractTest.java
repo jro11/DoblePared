@@ -3,8 +3,10 @@ package com.courtbooking.payment.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.courtbooking.testing.MutableClock;
+import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
@@ -19,8 +21,13 @@ public abstract class PaymentGatewayContractTest {
 
     private final ClubId club = new ClubId(UUID.randomUUID());
     private final UUID paymentId = UUID.randomUUID();
+    private final Clock clock = Clock.fixed(MutableClock.START, ZoneOffset.UTC);
 
     protected abstract PaymentGateway gateway();
+
+    protected Clock clock() {
+        return clock;
+    }
 
     /** The payer pays the order in full. */
     protected abstract void payerPays(String providerOrderId);
@@ -55,7 +62,7 @@ public abstract class PaymentGatewayContractTest {
         try {
             assertThat(create().providerOrderId()).isEqualTo(first.providerOrderId());
         } catch (PaymentGatewayException alreadyUsed) {
-            assertThat(gateway().findOrder(club, paymentId.toString(), Instant.now()))
+            assertThat(gateway().findOrder(club, paymentId.toString(), clock().instant()))
                     .map(ProviderOrder::id).contains(first.providerOrderId());
         }
     }
@@ -64,9 +71,9 @@ public abstract class PaymentGatewayContractTest {
     void findsAnOrderByOurReference() {
         CheckoutSession session = create();
 
-        assertThat(gateway().findOrder(club, paymentId.toString(), Instant.now()))
+        assertThat(gateway().findOrder(club, paymentId.toString(), clock().instant()))
                 .map(ProviderOrder::id).contains(session.providerOrderId());
-        assertThat(gateway().findOrder(club, UUID.randomUUID().toString(), Instant.now())).isEmpty();
+        assertThat(gateway().findOrder(club, UUID.randomUUID().toString(), clock().instant())).isEmpty();
     }
 
     @Test

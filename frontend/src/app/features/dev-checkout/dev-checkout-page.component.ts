@@ -12,7 +12,7 @@ import {
 } from '../../shared/ui';
 
 type Outcome = 'approve' | 'reject';
-type ViewState = 'ready' | 'approved' | 'rejected' | 'notFound' | 'error';
+type ViewState = 'ready' | 'approved' | 'rejected' | 'notFound' | 'conflict' | 'error';
 
 /** The checkout of the fake payment provider: it stands where Mercado Pago would. */
 @Component({
@@ -77,6 +77,13 @@ type ViewState = 'ready' | 'approved' | 'rejected' | 'notFound' | 'error';
             />
           }
 
+          @case ('conflict') {
+            <app-empty-state
+              [title]="'dev-checkout.conflictTitle' | transloco"
+              [description]="'dev-checkout.conflictDescription' | transloco"
+            />
+          }
+
           @case ('error') {
             <app-error-state
               [title]="'dev-checkout.errorTitle' | transloco"
@@ -120,6 +127,8 @@ export class DevCheckoutPageComponent {
     } catch (error: unknown) {
       if (isApiError(error) && error.code === 'NOT_FOUND') {
         this.state.set('notFound');
+      } else if (isApiError(error) && error.code === 'CONFLICT') {
+        this.state.set('conflict');
       } else {
         this.errorMessageKey.set(
           isApiError(error) && error.code === 'NETWORK_ERROR'

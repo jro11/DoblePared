@@ -11,11 +11,13 @@ import com.courtbooking.club.CourtInfo;
 import com.courtbooking.payment.PaymentView;
 import com.courtbooking.payment.Payments;
 import com.courtbooking.shared.ApiException;
+import com.courtbooking.shared.ClientIp;
 import com.courtbooking.shared.Ids;
 import com.courtbooking.shared.Outbox;
 import com.courtbooking.shared.OutboxMessage;
 import com.courtbooking.shared.SignedInUser;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
@@ -36,6 +38,9 @@ class PlayerBookings {
 
     private static final Logger log = LoggerFactory.getLogger(PlayerBookings.class);
 
+    /** Spec 03: the guest manage link expires 30 days after the end of the match. */
+    private static final Duration LINK_VALIDITY = Duration.ofDays(30);
+
     private final BookingStore store;
     private final BookingLifecycle lifecycle;
     private final ClubDirectory directory;
@@ -43,12 +48,14 @@ class PlayerBookings {
     private final ManageTokens tokens;
     private final Outbox outbox;
     private final SignedInUser signedInUser;
+    private final ClientIp clientIp;
+    private final BookingLinkRateLimiter linkRateLimiter;
     private final Clock clock;
     private final TransactionTemplate transaction;
 
     PlayerBookings(BookingStore store, BookingLifecycle lifecycle, ClubDirectory directory, Payments payments,
-            ManageTokens tokens, Outbox outbox, SignedInUser signedInUser, Clock clock,
-            PlatformTransactionManager transactionManager) {
+            ManageTokens tokens, Outbox outbox, SignedInUser signedInUser, ClientIp clientIp,
+            BookingLinkRateLimiter linkRateLimiter, Clock clock, PlatformTransactionManager transactionManager) {
         this.store = store;
         this.lifecycle = lifecycle;
         this.directory = directory;
@@ -56,6 +63,8 @@ class PlayerBookings {
         this.tokens = tokens;
         this.outbox = outbox;
         this.signedInUser = signedInUser;
+        this.clientIp = clientIp;
+        this.linkRateLimiter = linkRateLimiter;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
     }
@@ -89,21 +98,30 @@ class PlayerBookings {
 
     /** Says nothing about whether the reference and the email matched. */
     void resendLink(String reference, String email) {
+        linkRateLimiter.consumeIp(clientIp.current());
         if (email.indexOf('\0') >= 0) {
             return;
         }
         transaction.executeWithoutResult(status -> store.findByReferenceAndEmail(reference, email.strip())
+                .filter(booking -> booking.kind() != BookingKind.BLOCK)
+                .filter(booking -> !isLinkExpired(booking))
+                .filter(booking -> linkRateLimiter.tryConsumeBooking(booking.id()))
                 .ifPresent(booking -> outbox.enqueue(new OutboxMessage("booking-link", booking.customerEmail(),
                         booking.locale(), "booking-link:" + Ids.next(), clock.instant(),
                         Map.of("bookingId", booking.id().toString())))));
     }
 
-    /** A wrong token looks exactly like a reference that does not exist. */
+    /** A wrong or expired token looks exactly like a reference that does not exist. */
     private BookingRow authorized(String reference, @Nullable String token) {
         return store.findByReference(reference)
                 .filter(booking -> booking.kind() != BookingKind.BLOCK)
-                .filter(booking -> tokens.matches(booking.id(), token) || isOwner(booking))
+                .filter(booking -> (!isLinkExpired(booking) && tokens.matches(booking.id(), token))
+                        || isOwner(booking))
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+    }
+
+    private boolean isLinkExpired(BookingRow booking) {
+        return clock.instant().isAfter(booking.endsAt().plus(LINK_VALIDITY));
     }
 
     private boolean isOwner(BookingRow booking) {

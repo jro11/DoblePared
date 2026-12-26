@@ -10,5 +10,8 @@ app:
   manage-token-secret: test-only-secret-0123456789-abcdefghij
   mail:
     from: no-reply@doblepared.test
+  bookings:
+    jobs:
+      enabled: false
   payments:
     provider: fake

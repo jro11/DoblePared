@@ -73,8 +73,7 @@ class RefundSender {
     private void send(DueRefund refund) {
         if (refund.paymentStatus() != PaymentStatus.PAID) {
             log.warn("Refund {} is not sent: its payment is {}", refund.id(), refund.paymentStatus());
-            store.closeRefund(refund.paymentId(), clock.instant(),
-                    "Not sent: the payment is " + refund.paymentStatus());
+            store.closeRefund(refund.paymentId(), "Not sent: the payment is " + refund.paymentStatus());
             return;
         }
         try {
@@ -128,7 +127,7 @@ class RefundSender {
     private void giveUp(DueRefund refund, String error) {
         transaction.executeWithoutResult(status -> {
             store.lock(refund.paymentId());
-            if (store.failRefund(refund, clock.instant(), error)) {
+            if (store.failRefund(refund, error)) {
                 log.error("Refund {} is given up after {} attempts", refund.id(), refund.attempts());
                 events.publishEvent(new RefundFailed(refund.id(), refund.bookingId()));
             }

@@ -6,8 +6,10 @@ import com.courtbooking.testing.IntegrationTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.config.ScheduledTaskHolder;
+import org.springframework.test.context.TestPropertySource;
 
 /** The only test of this module that runs with the scheduled jobs in place. */
+@TestPropertySource(properties = "app.bookings.jobs.enabled=true")
 class BookingJobsTest extends IntegrationTest {
 
     @Autowired

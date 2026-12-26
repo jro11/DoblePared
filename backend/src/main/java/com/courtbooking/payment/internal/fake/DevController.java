@@ -25,8 +25,10 @@ class DevController implements DevApi {
             case "reject" -> false;
             default -> throw new ApiException(ErrorCode.VALIDATION_FAILED);
         };
-        if (!checkout.resolve(orderId, approved)) {
-            throw new ApiException(ErrorCode.NOT_FOUND);
+        switch (checkout.resolve(orderId, approved)) {
+            case RESOLVED -> { }
+            case NOT_FOUND -> throw new ApiException(ErrorCode.NOT_FOUND);
+            case CONFLICT -> throw new ApiException(ErrorCode.CONFLICT);
         }
         return ResponseEntity.noContent().build();
     }

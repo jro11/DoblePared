@@ -1,12 +1,12 @@
 package com.courtbooking.booking.internal;
 
-import org.springframework.context.annotation.Configuration;
-import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
 
-/** When the maintenance of bookings runs. */
-@Configuration(proxyBeanMethods = false)
-@EnableScheduling
+/** When the maintenance of bookings runs. Turned off by the tests, which call it themselves. */
+@Component
+@ConditionalOnProperty(name = "app.bookings.jobs.enabled", havingValue = "true", matchIfMissing = true)
 class BookingJobs {
 
     private final BookingMaintenance maintenance;

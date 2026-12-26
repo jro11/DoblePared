@@ -8,10 +8,11 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.ElementKind;
 import jakarta.validation.Path;
-import java.sql.SQLException;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import org.postgresql.util.PSQLException;
+import org.postgresql.util.ServerErrorMessage;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.http.HttpHeaders;
@@ -42,7 +43,7 @@ import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExcep
 class ApiExceptionHandler extends ResponseEntityExceptionHandler {
 
     private static final String EXCLUSION_VIOLATION = "23P01";
-    private static final String OVERLAP_CONSTRAINT = "\"booking_no_overlap\"";
+    private static final String OVERLAP_CONSTRAINT = "booking_no_overlap";
 
     @ExceptionHandler(ApiException.class)
     ResponseEntity<Object> handleApiException(ApiException exception, WebRequest request) {
@@ -163,10 +164,12 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     /** The one database error that is part of a flow: two bookings for the same time. */
     private static boolean isBookingOverlap(Throwable exception) {
         for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
-            if (cause instanceof SQLException sql
-                    && EXCLUSION_VIOLATION.equals(sql.getSQLState())
-                    && sql.getMessage().contains(OVERLAP_CONSTRAINT)) {
-                return true;
+            if (cause instanceof PSQLException sql
+                    && EXCLUSION_VIOLATION.equals(sql.getSQLState())) {
+                ServerErrorMessage serverError = sql.getServerErrorMessage();
+                if (serverError != null && OVERLAP_CONSTRAINT.equals(serverError.getConstraint())) {
+                    return true;
+                }
             }
         }
         return false;

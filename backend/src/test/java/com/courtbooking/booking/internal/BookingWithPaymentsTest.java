@@ -5,6 +5,7 @@ import static com.courtbooking.booking.internal.BookingScenario.bookingRequest;
 import static com.courtbooking.booking.internal.BookingScenario.tomorrowAt;
 import static com.courtbooking.booking.internal.BookingScenario.withCsrf;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.courtbooking.booking.BookingCancelled;
@@ -13,6 +14,8 @@ import com.courtbooking.payment.internal.fake.FakeCheckout;
 import com.courtbooking.payment.internal.fake.FakeGateway;
 import com.courtbooking.testing.IntegrationTest;
 import java.io.UnsupportedEncodingException;
+import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,7 +25,6 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.TestPropertySource;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -41,10 +43,6 @@ class BookingWithPaymentsTest extends IntegrationTest {
             return new BookingScenario.RecordedEvents();
         }
     }
-
-    /** Replaced so the scheduled jobs never run behind the back of a test. */
-    @MockitoBean
-    BookingJobs jobs;
 
     @Autowired
     private MockMvc mvc;
@@ -106,6 +104,40 @@ class BookingWithPaymentsTest extends IntegrationTest {
         assertThat(column("payment", "status")).isEqualTo("REFUNDED");
         assertThat(column("booking", "status")).isEqualTo("CANCELLED");
         assertThat(events.of(BookingCancelled.class)).hasSize(1);
+
+        BookingScenario.Answer fetched = send(get("/api/v1/bookings/{reference}",
+                created.<String>read("$.reference")).header("X-Manage-Token", created.<String>read("$.manageToken")));
+        assertThat(fetched.status()).isEqualTo(200);
+        assertThat(fetched.<String>read("$.refund.status")).isEqualTo("SUCCEEDED");
+        assertThat(fetched.<String>read("$.refund.completedAt")).isNotNull();
+    }
+
+    @Test
+    void aFailedRefundHasNoCompletionDateInGetBooking() {
+        BookingScenario.Answer created = send(bookingRequest(UUID.randomUUID(),
+                body(court, tomorrowAt("18:00"), "Ana Pérez", "ana@example.com")));
+        assertThat(created.status()).isEqualTo(201);
+        String reference = created.read("$.reference");
+        String token = created.read("$.manageToken");
+        String order = jdbc.sql("SELECT provider_order_id FROM payment").query(String.class).single();
+
+        checkoutPage.resolve(order, true);
+        assertThat(send(withCsrf(post("/api/v1/bookings/{reference}/cancel", reference))
+                .header("X-Manage-Token", token)).status()).isEqualTo(200);
+
+        provider.failNext(FakeGateway.Operation.REFUND, 100);
+        sendRefunds();
+        for (Duration wait : List.of(Duration.ofMinutes(1), Duration.ofMinutes(5), Duration.ofMinutes(30),
+                Duration.ofHours(2), Duration.ofHours(12))) {
+            clock.advance(wait);
+            sendRefunds();
+        }
+
+        BookingScenario.Answer fetched = send(get("/api/v1/bookings/{reference}", reference)
+                .header("X-Manage-Token", token));
+        assertThat(fetched.status()).isEqualTo(200);
+        assertThat(fetched.<String>read("$.refund.status")).isEqualTo("FAILED");
+        assertThat(fetched.<Object>read("$.refund.completedAt")).isNull();
     }
 
     /** The job of the payment module, which is not public. */
