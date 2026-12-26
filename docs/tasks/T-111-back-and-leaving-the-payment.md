@@ -30,6 +30,7 @@ You may create and edit only these paths:
 2. `cancelBooking` for a booking that is not paid yet, as spec 03, *Cancellation*, says. Look at every place that reacts to a cancellation: today a booking can only be cancelled after it was confirmed.
 3. A payment that ends without money takes the player back to the schedule (spec 07, *Return from checkout*).
 4. The waiting screen and the simulator offer "Cancelar y elegir otro horario". In the simulator, "Rechazar" becomes "Simular tarjeta rechazada".
+5. A cancelled or expired booking stops showing "Saldo en el club" (spec 07, *Booking page*).
 
 ## Acceptance criteria
 
@@ -40,6 +41,7 @@ Each one has a test with its id in the name.
 - **AC-07-12** Each screen of the table *Going back* has the arrow with the name of its destination, and it leads there also when the page was opened from a link. From `/reservar`, the day and the sport are kept.
 - **AC-07-13** After a rejected payment the player is on the schedule of that day and sport, with the message, without pressing anything else.
 - **AC-07-14** From the waiting screen, "Cancelar y elegir otro horario" leaves the player on the schedule of that day and sport, with the slot free. If the payment was approved in the meantime, the confirmation is shown.
+- **AC-07-15** A cancelled or expired booking does not show an amount to pay at the club, on any of its two pages.
 
 ## Verify
 
