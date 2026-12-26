@@ -30,6 +30,7 @@
     "errorDescription": "No pudimos consultar la disponibilidad del club. Probá de nuevo.",
     "slotUnavailableToast": "Ese horario ya no está disponible. Elegí otro.",
     "invalidCheckoutUrl": "No pudimos abrir el medio de pago. Probá de nuevo en unos minutos.",
+    "rateLimited": "Tenés reservas sin pagar o hiciste muchos intentos seguidos. Pagá las pendientes o esperá unos minutos y probá de nuevo.",
     "validation": {
       "nameRequired": "Ingresá tu nombre y apellido.",
       "nameTooShort": "Escribí al menos 2 caracteres.",

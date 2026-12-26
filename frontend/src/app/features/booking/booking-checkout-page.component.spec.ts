@@ -415,6 +415,46 @@ describe('BookingCheckoutPageComponent', () => {
     });
   });
 
+  it('AC-07-11: shows why and what to do in both languages on RATE_LIMITED while keeping the slot and typed details', async () => {
+    await openValidSlot();
+    fillForm({ name: 'Ana Pérez', email: 'ana@example.com', phone: '+54 351 555 0100' });
+
+    submitForm();
+    httpMock.expectOne('/api/v1/clubs/club-demo/bookings').flush(
+      { code: 'RATE_LIMITED', status: 429, type: 'about:blank', title: 'Too Many Requests' },
+      { status: 429, statusText: 'Too Many Requests' },
+    );
+    await settle();
+
+    const router = TestBed.inject(Router);
+    expect(router.url).toBe(VALID_URL);
+
+    const alert = rootEl().querySelector('[role="alert"]') as HTMLElement | null;
+    expect(alert).not.toBeNull();
+    expect(alert?.textContent?.trim()).toBe(
+      'Tenés reservas sin pagar o hiciste muchos intentos seguidos. Pagá las pendientes o esperá unos minutos y probá de nuevo.',
+    );
+    expect(text()).toContain('Club Demo');
+    expect(text()).toContain('Cancha 1');
+    expect(text()).toContain('19:30');
+    const inputsEs = Array.from(rootEl().querySelectorAll('input')) as HTMLInputElement[];
+    expect(inputsEs.map((i) => i.value)).toEqual(['Ana Pérez', 'ana@example.com', '+54 351 555 0100']);
+
+    const locale = TestBed.inject(LocaleService);
+    await locale.setLang('en', { persist: false, syncProfile: false });
+    await settle();
+
+    const alertEn = rootEl().querySelector('[role="alert"]') as HTMLElement | null;
+    expect(alertEn?.textContent?.trim()).toBe(
+      'You have unpaid bookings or made too many attempts in a row. Pay for the pending ones, or wait a few minutes and try again.',
+    );
+    expect(text()).toContain('Club Demo');
+    expect(text()).toContain('Cancha 1');
+    expect(text()).toContain('19:30');
+    const inputsEn = Array.from(rootEl().querySelectorAll('input')) as HTMLInputElement[];
+    expect(inputsEn.map((i) => i.value)).toEqual(['Ana Pérez', 'ana@example.com', '+54 351 555 0100']);
+  });
+
   it('rotates Idempotency-Key after PAYMENT_PROVIDER_UNAVAILABLE and CONFLICT, and keeps it on RATE_LIMITED', async () => {
     await openValidSlot();
     fillForm({ name: 'Ana Pérez', email: 'ana@example.com', phone: '+54 351 555 0100' });
@@ -428,7 +468,7 @@ describe('BookingCheckoutPageComponent', () => {
       { status: 429, statusText: 'Too Many Requests' },
     );
     await settle();
-    expect(text()).toContain('demasiados intentos');
+    expect(text()).toContain('Tenés reservas sin pagar o hiciste muchos intentos seguidos.');
 
     // 2) Retry uses same key, gets PAYMENT_PROVIDER_UNAVAILABLE -> rotates key
     submitForm();

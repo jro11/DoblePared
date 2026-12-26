@@ -243,15 +243,6 @@ interface TranslatedKey {
                   class="mt-6 flex flex-col gap-5"
                   (submit)="onSubmit($event)"
                 >
-                  @if (submitErrorMessage(); as submitErrMsg) {
-                    <div
-                      role="alert"
-                      class="border-2 border-danger border-l-4 bg-danger-tint px-4 py-3 text-small font-semibold text-danger"
-                    >
-                      {{ submitErrMsg }}
-                    </div>
-                  }
-
                   <app-field
                     [label]="'booking.checkout.nameLabel' | transloco"
                     [required]="true"
@@ -317,22 +308,33 @@ interface TranslatedKey {
                     </p>
                   </section>
 
-                  <app-button
-                    type="submit"
-                    variant="primary"
-                    [fullWidth]="true"
-                    [busy]="submitting()"
-                    [disabled]="submitting()"
-                  >
-                    @if (submitting()) {
-                      {{ 'booking.checkout.payingButton' | transloco }}
-                    } @else {
-                      {{
-                        'booking.checkout.payButton'
-                          | transloco: { deposit: (sel.slot.depositCents | money) }
-                      }}
+                  <div class="flex flex-col gap-3">
+                    @if (submitErrorMessage(); as submitErrMsg) {
+                      <div
+                        role="alert"
+                        class="border-2 border-danger border-l-4 bg-danger-tint px-4 py-3 text-small font-semibold text-danger"
+                      >
+                        {{ submitErrMsg }}
+                      </div>
                     }
-                  </app-button>
+
+                    <app-button
+                      type="submit"
+                      variant="primary"
+                      [fullWidth]="true"
+                      [busy]="submitting()"
+                      [disabled]="submitting()"
+                    >
+                      @if (submitting()) {
+                        {{ 'booking.checkout.payingButton' | transloco }}
+                      } @else {
+                        {{
+                          'booking.checkout.payButton'
+                            | transloco: { deposit: (sel.slot.depositCents | money) }
+                        }}
+                      }
+                    </app-button>
+                  </div>
                 </form>
               </div>
             </div>
@@ -633,6 +635,11 @@ export class BookingCheckoutPageComponent {
           deporte: sportToQueryParam(sel.court.sport),
         },
       });
+      return undefined;
+    }
+
+    if (error.code === 'RATE_LIMITED') {
+      this.submitError.set({ key: 'checkout.rateLimited', scope: 'booking' });
       return undefined;
     }
 
