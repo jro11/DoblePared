@@ -211,6 +211,56 @@ export function extractReferenceFromCheckoutUrl(url: string): string {
   return reference as string;
 }
 
+export function extractOrderIdFromCheckoutUrl(url: string): string {
+  const parsed = new URL(url);
+  const match = /^\/dev\/checkout\/([^/]+)$/.exec(parsed.pathname);
+  expect(match, `orderId in checkout URL ${url}`).toBeTruthy();
+  return decodeURIComponent(match![1]);
+}
+
+export function sportToQueryParam(sport: 'PADEL' | 'FOOTBALL_5' | 'TENNIS'): string {
+  switch (sport) {
+    case 'PADEL':
+      return 'padel';
+    case 'FOOTBALL_5':
+      return 'futbol5';
+    case 'TENNIS':
+      return 'tenis';
+  }
+}
+
+export async function approveFakePaymentOnServer(
+  request: APIRequestContext,
+  orderId: string,
+): Promise<void> {
+  const sessionRes = await request.get(`${BACKEND_API_URL}/auth/session`);
+  expect(sessionRes.status(), 'GET /auth/session to obtain CSRF cookie').toBe(200);
+
+  const storage = await request.storageState();
+  const fromJar = storage.cookies.find((cookie) => cookie.name === 'XSRF-TOKEN')?.value;
+  const setCookie = sessionRes
+    .headersArray()
+    .filter((header) => header.name.toLowerCase() === 'set-cookie')
+    .map((header) => header.value)
+    .find((cookie) => cookie.startsWith('XSRF-TOKEN='));
+  const fromHeader = setCookie
+    ? setCookie.slice('XSRF-TOKEN='.length, setCookie.indexOf(';'))
+    : undefined;
+  const xsrfToken = fromJar || fromHeader;
+  expect(xsrfToken, 'XSRF-TOKEN cookie from /auth/session').toBeTruthy();
+
+  const approveRes = await request.post(
+    `${BACKEND_API_URL}/dev/fake-payments/${encodeURIComponent(orderId)}/approve`,
+    {
+      headers: {
+        Cookie: `XSRF-TOKEN=${xsrfToken}`,
+        'X-XSRF-TOKEN': xsrfToken!,
+      },
+    },
+  );
+  expect(approveRes.status(), `POST /dev/fake-payments/${orderId}/approve`).toBe(204);
+}
+
 export async function getBookingOnServer(
   request: APIRequestContext,
   reference: string,
