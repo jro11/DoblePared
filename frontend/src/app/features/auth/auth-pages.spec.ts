@@ -282,6 +282,17 @@ describe('Auth pages', () => {
       expect(returnBack.textContent?.trim()).toBe('Horarios');
       expect(returnBack.getAttribute('href')).toBe('/c/club-demo?dia=2027-01-10&deporte=padel');
     });
+
+    it('AC-07-12: renders back link to Inicio (/) when returnUrl is external even if its path matches an internal route', async () => {
+      await setupAuthTest({ returnUrl: 'https://evil.com/c/club-demo' });
+      const fixture = TestBed.createComponent(LoginPageComponent);
+      fixture.detectChanges();
+
+      const backLink = fixture.nativeElement.querySelector('app-back-link a') as HTMLAnchorElement;
+      expect(backLink).not.toBeNull();
+      expect(backLink.textContent?.trim()).toBe('Inicio');
+      expect(backLink.getAttribute('href')).toBe('/');
+    });
   });
 
   describe('RegisterPageComponent', () => {

@@ -1,5 +1,6 @@
 import {
   isPasswordWithinBcryptLimit,
+  resolveAuthBackLink,
   returnUrlQueryParams,
   sanitizeReturnUrl,
   utf8ByteLength,
@@ -42,6 +43,39 @@ describe('auth.utils', () => {
       expect(returnUrlQueryParams('/')).toBeNull();
       expect(returnUrlQueryParams('//evil.com')).toBeNull();
       expect(returnUrlQueryParams('https://evil.com')).toBeNull();
+    });
+  });
+
+  describe('resolveAuthBackLink', () => {
+    it('AC-07-12: resolves external or unsafe returnUrl to Home (/) even when its path looks internal', () => {
+      for (const external of [
+        'https://evil.com/c/club-demo',
+        'http://evil.com/clubes',
+        '//evil.com/c/club-demo?dia=2027-01-10',
+        '//evil.com/mi-cuenta',
+        'javascript:alert(1)',
+        '/\\evil.com/clubes',
+      ]) {
+        expect(resolveAuthBackLink(external), external).toEqual({
+          labelKey: 'nav.home',
+          link: { path: '/', queryParams: null, fragment: undefined },
+        });
+      }
+    });
+
+    it('resolves safe internal returnUrl paths with their matching destination label', () => {
+      expect(resolveAuthBackLink('/c/club-demo?dia=2027-01-10&deporte=padel')).toEqual({
+        labelKey: 'nav.schedule',
+        link: {
+          path: '/c/club-demo',
+          queryParams: { dia: '2027-01-10', deporte: 'padel' },
+          fragment: undefined,
+        },
+      });
+      expect(resolveAuthBackLink('/clubes')).toEqual({
+        labelKey: 'nav.clubs',
+        link: { path: '/clubes', queryParams: null, fragment: undefined },
+      });
     });
   });
 
