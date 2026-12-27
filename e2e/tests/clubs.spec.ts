@@ -9,12 +9,7 @@ test.describe('Public clubs directory', () => {
 
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
-        // /auth/session is implemented in T-101 and returns 404 until then.
-        const isUnimplementedSession =
-          msg.location().url.endsWith('/api/v1/auth/session') && msg.text().includes('404');
-        if (!isUnimplementedSession) {
-          consoleErrors.push(`${msg.text()} (${msg.location().url})`);
-        }
+        consoleErrors.push(`${msg.text()} (${msg.location().url})`);
       }
     });
     page.on('pageerror', (err) => {
