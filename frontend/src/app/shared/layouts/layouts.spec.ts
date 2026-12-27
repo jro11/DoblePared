@@ -500,4 +500,58 @@ describe('PlayerLayoutComponent and AdminLayoutComponent', () => {
       window.matchMedia = origMatchMedia;
     }
   });
+
+  it('AC-07-12: places the mobile split back-link inside a landmark after the menu button', async () => {
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) =>
+      ({
+        matches: false,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }) as unknown as MediaQueryList) as typeof window.matchMedia;
+
+    try {
+      await TestBed.configureTestingModule({
+        imports: [SplitLayoutHostComponent],
+        providers: [
+          provideHttpClient(),
+          provideRouter([]),
+          provideTransloco({
+            config: {
+              availableLangs: ['es', 'en'],
+              defaultLang: 'es',
+              reRenderOnLangChange: true,
+            },
+            loader: CommonEsLoader,
+          }),
+        ],
+      }).compileComponents();
+
+      const layout = TestBed.inject(PlayerLayoutService);
+      const fixture = TestBed.createComponent(SplitLayoutHostComponent);
+      await fixture.whenStable();
+
+      layout.setSplitHero(fixture.componentInstance.heroTpl());
+      layout.setSplitBackLink(fixture.componentInstance.backLinkTpl());
+      await fixture.whenStable();
+
+      const el = fixture.nativeElement as HTMLElement;
+      const backLink = el.querySelector('[data-testid="club-back-link"]') as HTMLElement | null;
+      expect(backLink).not.toBeNull();
+      expect(
+        backLink?.closest(
+          'header, nav, main, footer, aside, [role="banner"], [role="navigation"], [role="main"], [role="contentinfo"], [role="complementary"], [role="region"]',
+        ),
+      ).not.toBeNull();
+
+      const menuButton = el.querySelector('header button[aria-expanded]') as HTMLElement;
+      expect(menuButton).not.toBeNull();
+      expect(
+        Boolean(menuButton.compareDocumentPosition(backLink!) & Node.DOCUMENT_POSITION_FOLLOWING),
+      ).toBe(true);
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
+  });
 });

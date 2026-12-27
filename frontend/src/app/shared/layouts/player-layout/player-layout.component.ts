@@ -46,7 +46,7 @@ import { PlayerLayoutService } from './player-layout.service';
 
       @if (layout.splitHero(); as heroTemplate) {
         <div
-          class="relative grid min-w-0 grid-rows-[auto_auto_1fr] min-[700px]:sticky min-[700px]:top-0 min-[700px]:min-h-dvh min-[700px]:self-start"
+          class="relative grid min-w-0 grid-rows-[auto_1fr] min-[700px]:sticky min-[700px]:top-0 min-[700px]:min-h-dvh min-[700px]:self-start"
         >
           <header class="z-20 col-start-1 row-start-1 min-w-0 self-start px-5 pt-4 text-ink">
             <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -123,20 +123,17 @@ import { PlayerLayoutService } from './player-layout.service';
                 </button>
               </div>
             </div>
+
+            @if (layout.splitBackLinkInHero()) {
+              @if (layout.splitBackLink(); as backLinkTemplate) {
+                <div data-testid="split-hero-back-link" class="w-fit max-w-full min-w-0 pt-4">
+                  <ng-container [ngTemplateOutlet]="backLinkTemplate" />
+                </div>
+              }
+            }
           </header>
 
-          @if (layout.splitBackLinkInHero()) {
-            @if (layout.splitBackLink(); as backLinkTemplate) {
-              <div
-                data-testid="split-hero-back-link"
-                class="z-20 col-start-1 row-start-2 min-w-0 max-w-full self-start justify-self-start px-5 pt-4"
-              >
-                <ng-container [ngTemplateOutlet]="backLinkTemplate" />
-              </div>
-            }
-          }
-
-          <div class="col-start-1 row-span-3 row-start-1 min-w-0">
+          <div class="col-start-1 row-span-2 row-start-1 min-w-0">
             <ng-container [ngTemplateOutlet]="heroTemplate" />
           </div>
         </div>
