@@ -6,6 +6,7 @@ import { LocaleService } from '../../core/i18n/locale.service';
 import { ClubTimePipe } from '../../core/pipes/club-time.pipe';
 import { formatMoney, MoneyPipe } from '../../core/pipes/money.pipe';
 import { ToastService } from '../../core/ui/toast.service';
+import { BackLinkComponent } from '../../shared/ui/back-link/back-link.component';
 import { BookingBarComponent } from '../../shared/ui/booking-bar/booking-bar.component';
 import { ButtonComponent } from '../../shared/ui/button/button.component';
 import { CheckboxComponent } from '../../shared/ui/checkbox/checkbox.component';
@@ -154,6 +155,7 @@ const DEFAULT_SLOT_BY_SPORT: Record<Sport, string> = {
     TranslocoPipe,
     MoneyPipe,
     ClubTimePipe,
+    BackLinkComponent,
     ClubHeroComponent,
     CourtPlanComponent,
     SportTabsComponent,
@@ -420,6 +422,25 @@ const DEFAULT_SLOT_BY_SPORT: Record<Sport, string> = {
           <app-button variant="secondary" size="sm" (click)="demoBusy.set(!demoBusy())">
             {{ 'dev-ui.buttons.toggleBusy' | transloco }}
           </app-button>
+        </div>
+
+        <div class="mt-4 space-y-2 border border-line bg-surface p-4">
+          <p class="text-small font-bold text-muted">
+            {{ 'ui.backLink.heading' | transloco }}
+          </p>
+          <div class="flex flex-wrap items-center gap-6">
+            <app-back-link [label]="'nav.clubs' | transloco" to="/clubes" />
+            <app-back-link
+              [label]="'nav.schedule' | transloco"
+              [to]="['/c', 'club-demo']"
+              [queryParams]="{ dia: '2027-01-10', deporte: 'padel' }"
+            />
+            <app-back-link
+              [label]="'ui.backLink.clubExample' | transloco"
+              [to]="['/c', 'club-demo']"
+            />
+            <app-back-link [label]="'nav.home' | transloco" to="/" />
+          </div>
         </div>
       </section>
 

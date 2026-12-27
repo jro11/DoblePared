@@ -15,7 +15,10 @@
     "languageSelector": "Choose language"
   },
   "nav": {
+    "home": "Home",
     "clubs": "Clubs",
+    "schedule": "Schedule",
+    "back": "Back",
     "account": "My account",
     "signIn": "Sign in",
     "admin": "Club admin",
@@ -95,6 +98,10 @@
       "NO_SHOW": "No-show",
       "CANCELLED": "Cancelled",
       "EXPIRED": "Expired"
+    },
+    "backLink": {
+      "heading": "Going back (BackLink)",
+      "clubExample": "Club Demo"
     },
     "placeholder": {
       "badge": "Screen in progress",

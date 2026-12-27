@@ -15,7 +15,10 @@
     "languageSelector": "Elegir idioma"
   },
   "nav": {
+    "home": "Inicio",
     "clubs": "Clubes",
+    "schedule": "Horarios",
+    "back": "Volver",
     "account": "Mi cuenta",
     "signIn": "Ingresar",
     "admin": "Panel del club",
@@ -95,6 +98,10 @@
       "NO_SHOW": "Ausente",
       "CANCELLED": "Cancelada",
       "EXPIRED": "Vencida"
+    },
+    "backLink": {
+      "heading": "Volver atrás (BackLink)",
+      "clubExample": "Club Demo"
     },
     "placeholder": {
       "badge": "Pantalla en preparación",
