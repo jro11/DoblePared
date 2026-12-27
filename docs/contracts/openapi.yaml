@@ -790,6 +790,13 @@ paths:
       parameters:
       - $ref: '#/components/parameters/BookingReference'
       - $ref: '#/components/parameters/ManageToken'
+      - name: unpaidOnly
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+        description: Only cancel if the booking is still waiting for payment (PENDING_PAYMENT)
       responses:
         '200':
           description: OK
