@@ -37,11 +37,15 @@ import { PlayerLayoutService } from './player-layout/player-layout.service';
     <ng-template #heroTpl>
       <section data-testid="split-hero-content"><h1>Club Demo</h1></section>
     </ng-template>
+    <ng-template #backLinkTpl>
+      <a href="/clubes" data-testid="club-back-link">Clubes</a>
+    </ng-template>
     <app-player-layout />
   `,
 })
 class SplitLayoutHostComponent {
   readonly heroTpl = viewChild.required<TemplateRef<unknown>>('heroTpl');
+  readonly backLinkTpl = viewChild.required<TemplateRef<unknown>>('backLinkTpl');
 }
 
 const routedLifecycle = {
@@ -435,5 +439,65 @@ describe('PlayerLayoutComponent and AdminLayoutComponent', () => {
     expect(routedLifecycle.created).toBe(2);
     expect(routedLifecycle.destroyed).toBe(1);
     expect(el.querySelector('[data-testid="routed-split-hero"]')).not.toBeNull();
+  });
+
+  it('AC-07-12: renders split back-link in hero overlay below 700px and removes it from hero at 700px+', async () => {
+    let matchesDesktop = false;
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) =>
+      ({
+        matches: query.includes('700px') ? matchesDesktop : false,
+        media: query,
+        addEventListener: (_type: string, cb: (event: MediaQueryListEvent) => void) => {
+          listeners.add(cb);
+        },
+        removeEventListener: (_type: string, cb: (event: MediaQueryListEvent) => void) => {
+          listeners.delete(cb);
+        },
+      }) as unknown as MediaQueryList) as typeof window.matchMedia;
+
+    try {
+      await TestBed.configureTestingModule({
+        imports: [SplitLayoutHostComponent],
+        providers: [
+          provideHttpClient(),
+          provideRouter([]),
+          provideTransloco({
+            config: {
+              availableLangs: ['es', 'en'],
+              defaultLang: 'es',
+              reRenderOnLangChange: true,
+            },
+            loader: CommonEsLoader,
+          }),
+        ],
+      }).compileComponents();
+
+      const layout = TestBed.inject(PlayerLayoutService);
+      const fixture = TestBed.createComponent(SplitLayoutHostComponent);
+      await fixture.whenStable();
+
+      layout.setSplitHero(fixture.componentInstance.heroTpl());
+      layout.setSplitBackLink(fixture.componentInstance.backLinkTpl());
+      await fixture.whenStable();
+
+      const el = fixture.nativeElement as HTMLElement;
+      expect(layout.splitBackLinkInHero()).toBe(true);
+      expect(el.querySelectorAll('[data-testid="club-back-link"]')).toHaveLength(1);
+      expect(el.querySelector('[data-testid="split-hero-back-link"] [data-testid="club-back-link"]')).not.toBeNull();
+
+      // Switch to >= 700px: overlay disappears immediately so only <main>'s link exists
+      matchesDesktop = true;
+      for (const listener of listeners) {
+        listener({ matches: true } as MediaQueryListEvent);
+      }
+      await fixture.whenStable();
+
+      expect(layout.splitBackLinkInHero()).toBe(false);
+      expect(el.querySelector('[data-testid="split-hero-back-link"]')).toBeNull();
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
   });
 });

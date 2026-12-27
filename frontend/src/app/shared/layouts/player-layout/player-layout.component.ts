@@ -1,8 +1,9 @@
-import { NgTemplateOutlet } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   ElementRef,
   inject,
   signal,
@@ -45,7 +46,7 @@ import { PlayerLayoutService } from './player-layout.service';
 
       @if (layout.splitHero(); as heroTemplate) {
         <div
-          class="relative grid min-w-0 grid-rows-[auto_1fr] min-[700px]:sticky min-[700px]:top-0 min-[700px]:min-h-dvh min-[700px]:self-start"
+          class="relative grid min-w-0 grid-rows-[auto_auto_1fr] min-[700px]:sticky min-[700px]:top-0 min-[700px]:min-h-dvh min-[700px]:self-start"
         >
           <header class="z-20 col-start-1 row-start-1 min-w-0 self-start px-5 pt-4 text-ink">
             <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
@@ -124,7 +125,18 @@ import { PlayerLayoutService } from './player-layout.service';
             </div>
           </header>
 
-          <div class="col-start-1 row-span-2 row-start-1 min-w-0">
+          @if (layout.splitBackLinkInHero()) {
+            @if (layout.splitBackLink(); as backLinkTemplate) {
+              <div
+                data-testid="split-hero-back-link"
+                class="z-20 col-start-1 row-start-2 min-w-0 max-w-full self-start justify-self-start px-5 pt-4"
+              >
+                <ng-container [ngTemplateOutlet]="backLinkTemplate" />
+              </div>
+            }
+          }
+
+          <div class="col-start-1 row-span-3 row-start-1 min-w-0">
             <ng-container [ngTemplateOutlet]="heroTemplate" />
           </div>
         </div>
@@ -323,11 +335,31 @@ import { PlayerLayoutService } from './player-layout.service';
   `,
 })
 export class PlayerLayoutComponent {
+  private readonly document = inject(DOCUMENT);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly session = inject(SessionService);
   protected readonly layout = inject(PlayerLayoutService);
   protected readonly mobileMenuOpen = signal(false);
 
   private readonly mainContent = viewChild<ElementRef<HTMLElement>>('mainContent');
+
+  constructor() {
+    const view = this.document.defaultView;
+    if (view && typeof view.matchMedia === 'function') {
+      const mql = view.matchMedia('(min-width: 700px)');
+      this.layout.setNarrowSplitViewport(!mql.matches);
+      const onChange = (event: MediaQueryListEvent) => {
+        this.layout.setNarrowSplitViewport(!event.matches);
+      };
+      mql.addEventListener('change', onChange);
+      this.destroyRef.onDestroy(() => {
+        mql.removeEventListener('change', onChange);
+        this.layout.setNarrowSplitViewport(false);
+      });
+    } else {
+      this.layout.setNarrowSplitViewport(false);
+    }
+  }
 
   protected readonly isSplit = computed(() => this.layout.splitHero() !== null);
   protected readonly isCourtHeader = computed(() => this.layout.headerTone() === 'court');

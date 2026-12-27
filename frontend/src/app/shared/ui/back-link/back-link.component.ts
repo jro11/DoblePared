@@ -34,6 +34,8 @@ export function parseInternalLink(rawUrl: string): ParsedInternalLink {
   }
 }
 
+export type BackLinkSurface = 'light' | 'hero';
+
 /**
  * Shared top-left "Going back" link (spec 07): a real link to a fixed destination,
  * never browser history. The icon is decorative so the accessible name is exactly `label`.
@@ -51,7 +53,13 @@ export function parseInternalLink(rawUrl: string): ParsedInternalLink {
       [queryParams]="queryParams()"
       [fragment]="fragment()"
       [replaceUrl]="replaceUrl()"
-      class="group inline-flex min-h-[2.75rem] max-w-full items-center gap-2 py-2 text-small font-bold break-words text-ink no-underline transition-colors duration-[var(--motion-fast)] hover:text-court"
+      class="group inline-flex min-h-[2.75rem] max-w-full items-center gap-2 py-2 text-small font-bold break-words text-ink no-underline transition-colors duration-[var(--motion-fast)]"
+      [class.hover:text-court]="surface() === 'light'"
+      [class.border-2]="surface() === 'hero'"
+      [class.border-ink]="surface() === 'hero'"
+      [class.bg-surface]="surface() === 'hero'"
+      [class.px-3]="surface() === 'hero'"
+      [class.hover:bg-taken]="surface() === 'hero'"
     >
       <svg
         aria-hidden="true"
@@ -79,4 +87,5 @@ export class BackLinkComponent {
   readonly queryParams = input<Params | null | undefined>(null);
   readonly fragment = input<string | undefined>(undefined);
   readonly replaceUrl = input(false);
+  readonly surface = input<BackLinkSurface>('light');
 }

@@ -102,6 +102,14 @@ interface PendingSlotSelection {
     '[attr.data-sport]': 'activeSport()',
   },
   template: `
+    <ng-template #backLinkTpl>
+      <app-back-link
+        [label]="'nav.clubs' | transloco"
+        to="/clubes"
+        [surface]="layout.splitBackLinkInHero() ? 'hero' : 'light'"
+      />
+    </ng-template>
+
     <ng-template #heroTpl>
       @if (club(); as currentClub) {
         <app-club-hero
@@ -153,8 +161,14 @@ interface PendingSlotSelection {
 
     @switch (clubState()) {
       @case ('loading') {
-        <div class="flex min-w-0 flex-1 flex-col px-4 pt-3 pb-6">
-          <app-back-link [label]="'nav.clubs' | transloco" to="/clubes" class="mb-2" />
+        <div
+          class="flex min-w-0 flex-1 flex-col px-4 pb-6"
+          [class.pt-3]="!layout.splitBackLinkInHero()"
+          [class.pt-[1.125rem]]="layout.splitBackLinkInHero()"
+        >
+          @if (!layout.splitBackLinkInHero()) {
+            <app-back-link [label]="'nav.clubs' | transloco" to="/clubes" class="mb-2" />
+          }
           <h1 class="sr-only">{{ 'club.detail.heading' | transloco }}</h1>
           <div
             role="status"
@@ -218,8 +232,14 @@ interface PendingSlotSelection {
 
       @case ('success') {
         <div class="flex min-w-0 flex-1 flex-col">
-          <div class="flex flex-col gap-3.5 px-4 pt-3">
-            <app-back-link [label]="'nav.clubs' | transloco" to="/clubes" />
+          <div
+            class="flex flex-col gap-3.5 px-4"
+            [class.pt-3]="!layout.splitBackLinkInHero()"
+            [class.pt-[1.125rem]]="layout.splitBackLinkInHero()"
+          >
+            @if (!layout.splitBackLinkInHero()) {
+              <app-back-link [label]="'nav.clubs' | transloco" to="/clubes" />
+            }
             <app-date-strip
               [days]="dateStripDays()"
               [selectedDate]="selectedDate()"
@@ -416,13 +436,14 @@ export class ClubPageComponent {
   private readonly router = inject(Router);
   private readonly title = inject(Title);
   private readonly transloco = inject(TranslocoService);
-  private readonly layout = inject(PlayerLayoutService);
+  protected readonly layout = inject(PlayerLayoutService);
   private readonly locale = inject(LocaleService);
   private readonly session = inject(SessionService);
   private readonly clock = inject(CLUB_CLOCK);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly heroTpl = viewChild<TemplateRef<unknown>>('heroTpl');
+  private readonly backLinkTpl = viewChild<TemplateRef<unknown>>('backLinkTpl');
 
   private readonly notFoundTitle = translateSignal('detail.notFoundTitle', {}, 'club');
 
@@ -565,11 +586,14 @@ export class ClubPageComponent {
   constructor() {
     effect(() => {
       const tpl = this.heroTpl();
+      const backTpl = this.backLinkTpl();
       const state = this.clubState();
       if ((state === 'loading' || state === 'success') && tpl) {
         this.layout.setSplitHero(tpl);
+        this.layout.setSplitBackLink(backTpl ?? null);
       } else {
         this.layout.setSplitHero(null);
+        this.layout.setSplitBackLink(null);
       }
     });
 
