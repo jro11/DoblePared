@@ -28,6 +28,7 @@ import { formatClubTime } from '../../core/pipes/club-time.pipe';
 import { formatMoney } from '../../core/pipes/money.pipe';
 import { SessionService } from '../../core/session/session.service';
 import { PlayerLayoutService } from '../../shared/layouts/player-layout/player-layout.service';
+import { BackLinkComponent } from '../../shared/ui/back-link/back-link.component';
 import {
   BookingBarComponent,
   ButtonComponent,
@@ -84,6 +85,7 @@ interface PendingSlotSelection {
   imports: [
     RouterLink,
     TranslocoPipe,
+    BackLinkComponent,
     ClubHeroComponent,
     DateStripComponent,
     SportTabsComponent,
@@ -151,7 +153,8 @@ interface PendingSlotSelection {
 
     @switch (clubState()) {
       @case ('loading') {
-        <div class="flex min-w-0 flex-1 flex-col px-4 pt-[1.125rem] pb-6">
+        <div class="flex min-w-0 flex-1 flex-col px-4 pt-3 pb-6">
+          <app-back-link [label]="'nav.clubs' | transloco" to="/clubes" class="mb-2" />
           <h1 class="sr-only">{{ 'club.detail.heading' | transloco }}</h1>
           <div
             role="status"
@@ -179,7 +182,8 @@ interface PendingSlotSelection {
       }
 
       @case ('not-found') {
-        <section class="court-container py-12 sm:py-16">
+        <section class="court-container pt-4 pb-12 sm:pb-16">
+          <app-back-link [label]="'nav.clubs' | transloco" to="/clubes" class="mb-4" />
           <div class="border-2 border-ink bg-surface p-8">
             <p class="text-hour text-muted">404</p>
             <h1 class="mt-2 text-title text-ink">
@@ -201,7 +205,8 @@ interface PendingSlotSelection {
       }
 
       @case ('error') {
-        <section class="court-container py-12 sm:py-16">
+        <section class="court-container pt-4 pb-12 sm:pb-16">
+          <app-back-link [label]="'nav.clubs' | transloco" to="/clubes" class="mb-4" />
           <h1 class="sr-only">{{ 'club.detail.heading' | transloco }}</h1>
           <app-error-state
             [title]="'club.detail.errorClubTitle' | transloco"
@@ -213,7 +218,8 @@ interface PendingSlotSelection {
 
       @case ('success') {
         <div class="flex min-w-0 flex-1 flex-col">
-          <div class="flex flex-col gap-3.5 px-4 pt-[1.125rem]">
+          <div class="flex flex-col gap-3.5 px-4 pt-3">
+            <app-back-link [label]="'nav.clubs' | transloco" to="/clubes" />
             <app-date-strip
               [days]="dateStripDays()"
               [selectedDate]="selectedDate()"

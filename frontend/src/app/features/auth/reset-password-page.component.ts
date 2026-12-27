@@ -21,10 +21,12 @@ import { resetPassword } from '../../api/fn/auth/reset-password';
 import { LocaleService } from '../../core/i18n/locale.service';
 import { SessionService } from '../../core/session/session.service';
 import { ButtonComponent, FieldComponent, InputDirective } from '../../shared/ui';
+import { BackLinkComponent } from '../../shared/ui/back-link/back-link.component';
 import {
   firstFieldErrorKind,
   isPasswordWithinBcryptLimit,
   MIN_PASSWORD_LENGTH,
+  resolveAuthBackLink,
   resolveFieldErrorCode,
   resolveServerErrorMessage,
   ServerErrorState,
@@ -40,14 +42,22 @@ type ResetViewState = 'missing-token' | 'form' | 'invalid-token' | 'success';
     FormRoot,
     RouterLink,
     TranslocoPipe,
+    BackLinkComponent,
     ButtonComponent,
     FieldComponent,
     InputDirective,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="court-container py-10 min-[700px]:py-14">
+    <section class="court-container pt-4 pb-10 min-[700px]:pb-14">
       <div class="mx-auto w-full max-w-[27.5rem]">
+        <app-back-link
+          [label]="backLink.labelKey | transloco"
+          [to]="backLink.link.path"
+          [queryParams]="backLink.link.queryParams"
+          [fragment]="backLink.link.fragment"
+          class="mb-4"
+        />
         <h1 class="text-title text-ink">{{ 'auth.resetPassword.heading' | transloco }}</h1>
 
         @switch (viewState()) {
@@ -179,6 +189,9 @@ export class ResetPasswordPageComponent implements OnInit {
   private readonly locale = inject(LocaleService);
 
   private readonly token = signal<string | null>(null);
+  protected readonly backLink = resolveAuthBackLink(
+    this.route.snapshot.queryParamMap.get('returnUrl'),
+  );
   protected readonly viewState = signal<ResetViewState>('missing-token');
   protected readonly submitting = signal(false);
   protected readonly attempted = signal(false);

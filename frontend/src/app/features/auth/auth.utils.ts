@@ -1,5 +1,6 @@
 import { TranslocoService } from '@jsverse/transloco';
 import { ApiErrorCode, isApiError } from '../../core/http/api-error';
+import { ParsedInternalLink, parseInternalLink } from '../../shared/ui/back-link/back-link.component';
 
 export const MIN_PASSWORD_LENGTH = 10;
 export const MAX_PASSWORD_BYTES = 72;
@@ -94,6 +95,33 @@ export function sanitizeReturnUrl(raw: string | null | undefined): string {
 export function returnUrlQueryParams(raw: string | null | undefined): Record<string, string> | null {
   const safe = sanitizeReturnUrl(raw);
   return safe === '/' ? null : { returnUrl: safe };
+}
+
+export interface AuthBackLink {
+  readonly labelKey: string;
+  readonly link: ParsedInternalLink;
+}
+
+/**
+ * Resolves the "Going back" destination and label for auth pages (spec 07):
+ * the sanitized `returnUrl` if it is one of our pages, otherwise Home (`/`).
+ */
+export function resolveAuthBackLink(raw: string | null | undefined): AuthBackLink {
+  const safe = sanitizeReturnUrl(raw);
+  const link = parseInternalLink(safe);
+  let labelKey = 'nav.back';
+  if (link.path === '/') {
+    labelKey = 'nav.home';
+  } else if (link.path === '/clubes') {
+    labelKey = 'nav.clubs';
+  } else if (link.path.startsWith('/c/')) {
+    labelKey = 'nav.schedule';
+  } else if (link.path === '/mi-cuenta' || link.path.startsWith('/mi-cuenta/')) {
+    labelKey = 'nav.account';
+  } else if (link.path === '/admin' || link.path.startsWith('/admin/')) {
+    labelKey = 'nav.admin';
+  }
+  return { labelKey, link };
 }
 
 export function utf8ByteLength(value: string): number {

@@ -256,6 +256,32 @@ describe('Auth pages', () => {
 
       expect(fixture.nativeElement.textContent).toContain(authEs.common.validation.passwordMaxBytes);
     });
+
+    it('AC-07-12: renders back link to Inicio/Home by default and to safe returnUrl when present', async () => {
+      const { locale } = await setupAuthTest();
+      const fixture = TestBed.createComponent(LoginPageComponent);
+      fixture.detectChanges();
+
+      const backLink = fixture.nativeElement.querySelector('app-back-link a') as HTMLAnchorElement;
+      expect(backLink).not.toBeNull();
+      expect(backLink.textContent?.trim()).toBe('Inicio');
+      expect(backLink.getAttribute('href')).toBe('/');
+
+      await locale.setLang('en', { persist: false, syncProfile: false });
+      await settle(fixture);
+      expect(backLink.textContent?.trim()).toBe('Home');
+
+      TestBed.resetTestingModule();
+      await setupAuthTest({ returnUrl: '/c/club-demo?dia=2027-01-10&deporte=padel' });
+      const fixtureWithReturn = TestBed.createComponent(LoginPageComponent);
+      fixtureWithReturn.detectChanges();
+      const returnBack = fixtureWithReturn.nativeElement.querySelector(
+        'app-back-link a',
+      ) as HTMLAnchorElement;
+      expect(returnBack).not.toBeNull();
+      expect(returnBack.textContent?.trim()).toBe('Horarios');
+      expect(returnBack.getAttribute('href')).toBe('/c/club-demo?dia=2027-01-10&deporte=padel');
+    });
   });
 
   describe('RegisterPageComponent', () => {
@@ -332,6 +358,17 @@ describe('Auth pages', () => {
         authEs.common.validation.fullNameMinLength,
       );
     });
+
+    it('AC-07-12: renders back link to safe returnUrl or Inicio', async () => {
+      await setupAuthTest({ returnUrl: '/clubes' });
+      const fixture = TestBed.createComponent(RegisterPageComponent);
+      fixture.detectChanges();
+
+      const backLink = fixture.nativeElement.querySelector('app-back-link a') as HTMLAnchorElement;
+      expect(backLink).not.toBeNull();
+      expect(backLink.textContent?.trim()).toBe('Clubes');
+      expect(backLink.getAttribute('href')).toBe('/clubes');
+    });
   });
 
   describe('ForgotPasswordPageComponent', () => {
@@ -365,6 +402,17 @@ describe('Auth pages', () => {
       await settle(fixture);
 
       expect(fixture.nativeElement.textContent).toContain('Si existe una cuenta con ese email');
+    });
+
+    it('AC-07-12: renders back link to Inicio or safe returnUrl', async () => {
+      await setupAuthTest();
+      const fixture = TestBed.createComponent(ForgotPasswordPageComponent);
+      fixture.detectChanges();
+
+      const backLink = fixture.nativeElement.querySelector('app-back-link a') as HTMLAnchorElement;
+      expect(backLink).not.toBeNull();
+      expect(backLink.textContent?.trim()).toBe('Inicio');
+      expect(backLink.getAttribute('href')).toBe('/');
     });
   });
 
@@ -491,6 +539,17 @@ describe('Auth pages', () => {
 
       httpMock.expectNone('/api/v1/auth/reset-password');
       expect(fixture.nativeElement.textContent).toContain(authEs.common.validation.passwordMaxBytes);
+    });
+
+    it('AC-07-12: renders back link to Inicio or safe returnUrl on reset password', async () => {
+      await setupAuthTest({ returnUrl: '/clubes' });
+      const fixture = TestBed.createComponent(ResetPasswordPageComponent);
+      fixture.detectChanges();
+
+      const backLink = fixture.nativeElement.querySelector('app-back-link a') as HTMLAnchorElement;
+      expect(backLink).not.toBeNull();
+      expect(backLink.textContent?.trim()).toBe('Clubes');
+      expect(backLink.getAttribute('href')).toBe('/clubes');
     });
   });
 

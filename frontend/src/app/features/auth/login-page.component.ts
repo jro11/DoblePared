@@ -15,10 +15,12 @@ import { login } from '../../api/fn/auth/login';
 import { LocaleService } from '../../core/i18n/locale.service';
 import { SessionService } from '../../core/session/session.service';
 import { ButtonComponent, FieldComponent, InputDirective } from '../../shared/ui';
+import { BackLinkComponent } from '../../shared/ui/back-link/back-link.component';
 import {
   firstFieldErrorKind,
   isPasswordWithinBcryptLimit,
   MAX_EMAIL_LENGTH,
+  resolveAuthBackLink,
   resolveFieldErrorCode,
   resolveServerErrorMessage,
   returnUrlQueryParams,
@@ -34,14 +36,22 @@ import {
     FormRoot,
     RouterLink,
     TranslocoPipe,
+    BackLinkComponent,
     ButtonComponent,
     FieldComponent,
     InputDirective,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="court-container py-10 min-[700px]:py-14">
+    <section class="court-container pt-4 pb-10 min-[700px]:pb-14">
       <div class="mx-auto w-full max-w-[27.5rem]">
+        <app-back-link
+          [label]="backLink.labelKey | transloco"
+          [to]="backLink.link.path"
+          [queryParams]="backLink.link.queryParams"
+          [fragment]="backLink.link.fragment"
+          class="mb-4"
+        />
         <h1 class="text-title text-ink">{{ 'auth.login.heading' | transloco }}</h1>
         <p class="mt-2 text-body text-muted">{{ 'auth.login.subtitle' | transloco }}</p>
 
@@ -95,6 +105,7 @@ import {
           <p class="text-small">
             <a
               routerLink="/recuperar-clave"
+              [queryParams]="registerQueryParams()"
               class="font-semibold text-court underline decoration-2 underline-offset-4 hover:text-court-strong"
             >
               {{ 'auth.login.forgotLink' | transloco }}
@@ -126,6 +137,7 @@ export class LoginPageComponent {
 
   private readonly rawReturnUrl = this.route.snapshot.queryParamMap.get('returnUrl');
   protected readonly safeReturnUrl = sanitizeReturnUrl(this.rawReturnUrl);
+  protected readonly backLink = resolveAuthBackLink(this.rawReturnUrl);
   protected readonly registerQueryParams = signal(returnUrlQueryParams(this.rawReturnUrl));
 
   protected readonly submitting = signal(false);
