@@ -79,12 +79,19 @@ class PlayerBookings {
         return details(booking);
     }
 
-    Details cancel(String reference, @Nullable String token) {
+    Details cancel(String reference, @Nullable String token, boolean unpaidOnly) {
         BookingRow found = authorized(reference, token);
         transaction.executeWithoutResult(status -> {
             BookingRow booking = store.lock(found.id()).orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
             if (booking.status() == BookingStatus.CANCELLED) {
                 return;
+            }
+            if (booking.status() == BookingStatus.PENDING_PAYMENT) {
+                lifecycle.cancel(booking, CancelledBy.CUSTOMER, false);
+                return;
+            }
+            if (unpaidOnly) {
+                throw new ApiException(ErrorCode.CANCELLATION_NOT_ALLOWED);
             }
             Instant now = clock.instant();
             if (booking.status() != BookingStatus.CONFIRMED || !booking.startsAt().isAfter(now)) {
@@ -129,7 +136,9 @@ class PlayerBookings {
     }
 
     private boolean paymentIsOpen(BookingRow booking) {
-        return (booking.status() == BookingStatus.PENDING_PAYMENT || booking.status() == BookingStatus.EXPIRED)
+        return (booking.status() == BookingStatus.PENDING_PAYMENT
+                || booking.status() == BookingStatus.EXPIRED
+                || (booking.status() == BookingStatus.CANCELLED && booking.neverConfirmed()))
                 && payments.ofBooking(booking.id())
                         .filter(payment -> payment.status() == PaymentStatus.CREATED)
                         .isPresent();
@@ -153,7 +162,8 @@ class PlayerBookings {
                 .filter(candidate -> candidate.id().equals(booking.courtId()))
                 .findFirst()
                 .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
-        boolean canCancel = booking.status() == BookingStatus.CONFIRMED && booking.startsAt().isAfter(clock.instant());
+        boolean canCancel = booking.status() == BookingStatus.PENDING_PAYMENT
+                || (booking.status() == BookingStatus.CONFIRMED && booking.startsAt().isAfter(clock.instant()));
         return new Details(booking, club, court, payments.ofBooking(booking.id()),
                 BookingPolicies.refundableUntil(booking, club), canCancel);
     }

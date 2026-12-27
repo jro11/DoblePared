@@ -48,7 +48,7 @@ class ManageBookingApiTest extends BookingScenario {
         assertThat(answer.<String>read("$.checkoutUrl")).startsWith("/dev/checkout/");
         assertThat(answer.<String>read("$.holdExpiresAt")).isEqualTo("2027-01-08T15:10:00Z");
         assertThat(answer.<String>read("$.refundableUntil")).isEqualTo("2027-01-08T21:00:00Z");
-        assertThat(answer.<Boolean>read("$.canCancel")).isFalse();
+        assertThat(answer.<Boolean>read("$.canCancel")).isTrue();
     }
 
     @Test
@@ -143,18 +143,192 @@ class ManageBookingApiTest extends BookingScenario {
     }
 
     @Test
-    void onlyAConfirmedBookingThatHasNotStartedCanBeCancelled() {
-        Held pending = hold(SIX_PM);
+    void expiredOrStartedBookingCannotBeCancelled() {
         Held rejected = hold(tomorrowAt("19:30"));
         reject(rejected.id());
         Held started = confirmed(at(TODAY, "18:00"));
         clock.set(at(TODAY, "18:00"));
 
-        assertThat(List.of(cancel(pending), cancel(rejected), cancel(started))).allSatisfy(answer -> {
+        assertThat(List.of(cancel(rejected), cancel(started))).allSatisfy(answer -> {
             assertThat(answer.status()).isEqualTo(409);
             assertThat(answer.code()).isEqualTo("CANCELLATION_NOT_ALLOWED");
         });
         assertThat(payments.refunds).isEmpty();
+    }
+
+    @Test
+    void ac_03_19_cancellingPendingBookingMarksCancelledWithoutRefund() {
+        Held held = hold(SIX_PM);
+
+        Answer cancelled = cancel(held);
+
+        assertThat(cancelled.status()).isEqualTo(200);
+        assertThat(cancelled.<String>read("$.status")).isEqualTo("CANCELLED");
+        assertThat(cancelled.<String>read("$.cancelledBy")).isEqualTo("CUSTOMER");
+        assertThat(cancelled.<Boolean>read("$.canCancel")).isFalse();
+        assertThat(cancelled.<Object>read("$.checkoutUrl")).isNull();
+        assertThat(cancelled.<Object>read("$.holdExpiresAt")).isNull();
+        assertThat(cancelled.<Object>read("$.refund")).isNull();
+        assertThat(payments.refunds).isEmpty();
+        assertThat(events.of(BookingCancelled.class)).singleElement().satisfies(event -> {
+            assertThat(event.bookingId()).isEqualTo(held.id());
+            assertThat(event.by()).isEqualTo(CancelledBy.CUSTOMER);
+            assertThat(event.refunded()).isFalse();
+        });
+    }
+
+    @Test
+    void ac_03_19_cancellingPendingBookingFreesSlotAtOnce() {
+        Held held = hold(SIX_PM);
+
+        assertThat(cancel(held).status()).isEqualTo(200);
+
+        Answer availability = send(get("/api/v1/clubs/{slug}/availability", SLUG)
+                .queryParam("date", TODAY.plusDays(1).toString()));
+        assertThat(availability.<List<String>>read(
+                "$.courts[0].slots[?(@.startsAt == '2027-01-09T21:00:00Z')].status"))
+                .containsExactly("AVAILABLE");
+        assertThat(book(SIX_PM).status()).isEqualTo(201);
+    }
+
+    @Test
+    void ac_03_19_cancellingPendingBookingFreesEmailLiveHold() {
+        Held first = hold(tomorrowAt("18:00"));
+        hold(tomorrowAt("19:30"));
+        assertThat(book(tomorrowAt("21:00")).code()).isEqualTo("RATE_LIMITED");
+
+        assertThat(cancel(first).status()).isEqualTo(200);
+
+        assertThat(book(tomorrowAt("21:00")).status()).isEqualTo(201);
+    }
+
+    @Test
+    void ac_03_19_cancellingPendingBookingFreesIpLiveHold() {
+        String ip = "198.51.100.77";
+        jdbc.sql("UPDATE club SET hold_minutes = 20").update();
+        UUID court2 = data.court(club).name("Cancha 2").insert();
+        List<Instant> times = List.of(tomorrowAt("09:00"), tomorrowAt("10:30"), tomorrowAt("12:00"),
+                tomorrowAt("13:30"), tomorrowAt("15:00"), tomorrowAt("16:30"));
+        Held first = null;
+        for (int i = 0; i < 10; i++) {
+            UUID targetCourt = (i % 2 == 0) ? court : court2;
+            Instant startsAt = times.get(i / 2);
+            Answer created = send(bookingRequestFrom(ip, SLUG, UUID.randomUUID(),
+                    body(targetCourt, startsAt, "Player " + i, "ip" + i + "@example.com")));
+            assertThat(created.status()).isEqualTo(201);
+            if (i == 0) {
+                String ref = created.read("$.reference");
+                UUID id = jdbc.sql("SELECT id FROM booking WHERE reference = :ref")
+                        .param("ref", ref).query(UUID.class).single();
+                first = new Held(id, ref, created.read("$.manageToken"));
+            }
+        }
+        clock.advance(Duration.ofMinutes(10));
+        assertThat(send(bookingRequestFrom(ip, SLUG, UUID.randomUUID(),
+                body(court, tomorrowAt("18:00"), "Eleventh", "eleventh@example.com"))).code())
+                .isEqualTo("RATE_LIMITED");
+
+        assertThat(cancel(first).status()).isEqualTo(200);
+
+        assertThat(send(bookingRequestFrom(ip, SLUG, UUID.randomUUID(),
+                body(court, tomorrowAt("18:00"), "Eleventh", "eleventh@example.com"))).status())
+                .isEqualTo(201);
+    }
+
+    @Test
+    void ac_03_19_latePaymentAfterCancellingPendingBookingIsRefundedInFullAndStaysCancelled() {
+        Held held = hold(SIX_PM);
+        assertThat(cancel(held).status()).isEqualTo(200);
+
+        approve(held.id());
+        approve(held.id());
+
+        assertThat(status(held.id())).isEqualTo("CANCELLED");
+        assertThat(payments.refunds)
+                .containsExactly(new FakePayments.Refund(held.id(), RefundReason.CUSTOMER_CANCELLED));
+        Answer fetched = view(held);
+        assertThat(fetched.<String>read("$.status")).isEqualTo("CANCELLED");
+        assertThat(fetched.<Integer>read("$.refund.amountCents")).isEqualTo((int) DEPOSIT);
+        assertThat(fetched.<String>read("$.refund.status")).isEqualTo("PENDING");
+    }
+
+    @Test
+    void ac_03_19_getBookingChecksOpenPaymentAfterPendingCancellation() {
+        Held held = hold(SIX_PM);
+        assertThat(cancel(held).status()).isEqualTo(200);
+        payments.onStaleCheck = this::approve;
+
+        Answer fetched = view(held);
+
+        assertThat(fetched.status()).isEqualTo(200);
+        assertThat(fetched.<String>read("$.status")).isEqualTo("CANCELLED");
+        assertThat(fetched.<Integer>read("$.refund.amountCents")).isEqualTo((int) DEPOSIT);
+        assertThat(payments.staleChecks).hasValue(1);
+    }
+
+    @Test
+    void ac_03_19_repeatedIdempotencyKeyAfterPendingCancellationReturnsProviderUnavailable() {
+        UUID key = UUID.randomUUID();
+        Answer created = book(key, court, SIX_PM);
+        assertThat(created.status()).isEqualTo(201);
+        Held held = new Held(
+                jdbc.sql("SELECT id FROM booking WHERE reference = :ref")
+                        .param("ref", created.<String>read("$.reference")).query(UUID.class).single(),
+                created.read("$.reference"), created.read("$.manageToken"));
+        assertThat(cancel(held).status()).isEqualTo(200);
+
+        Answer repeated = book(key, court, SIX_PM);
+
+        assertThat(repeated.status()).isEqualTo(502);
+        assertThat(repeated.code()).isEqualTo("PAYMENT_PROVIDER_UNAVAILABLE");
+    }
+
+    @Test
+    void ac_03_20_unpaidOnlyCancelsPendingBooking() {
+        Held held = hold(SIX_PM);
+
+        Answer cancelled = cancel(held, true);
+
+        assertThat(cancelled.status()).isEqualTo(200);
+        assertThat(cancelled.<String>read("$.status")).isEqualTo("CANCELLED");
+        assertThat(cancelled.<Object>read("$.refund")).isNull();
+        assertThat(book(SIX_PM).status()).isEqualTo(201);
+    }
+
+    @Test
+    void ac_03_20_unpaidOnlyAfterApprovalReturnsCancellationNotAllowedAndStaysConfirmed() {
+        Held held = confirmed(at(TODAY.plusDays(3), "18:00"));
+
+        Answer answer = cancel(held, true);
+
+        assertThat(answer.status()).isEqualTo(409);
+        assertThat(answer.code()).isEqualTo("CANCELLATION_NOT_ALLOWED");
+        assertThat(status(held.id())).isEqualTo("CONFIRMED");
+        assertThat(payments.refunds).isEmpty();
+        assertThat(events.of(BookingCancelled.class)).isEmpty();
+    }
+
+    @Test
+    void ac_03_20_unpaidOnlyOnAlreadyCancelledBookingReturnsAsIs() {
+        Held held = hold(SIX_PM);
+        Answer first = cancel(held, true);
+
+        Answer second = cancel(held, true);
+
+        assertThat(second).isEqualTo(first);
+        assertThat(events.of(BookingCancelled.class)).hasSize(1);
+    }
+
+    @Test
+    void ac_03_20_unpaidOnlyOnExpiredBookingReturnsCancellationNotAllowed() {
+        Held held = hold(SIX_PM);
+        reject(held.id());
+
+        Answer answer = cancel(held, true);
+
+        assertThat(answer.status()).isEqualTo(409);
+        assertThat(answer.code()).isEqualTo("CANCELLATION_NOT_ALLOWED");
+        assertThat(status(held.id())).isEqualTo("EXPIRED");
     }
 
     @Test

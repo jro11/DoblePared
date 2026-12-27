@@ -48,8 +48,9 @@ class BookingsController implements BookingsApi {
     }
 
     @Override
-    public ResponseEntity<Booking> cancelBooking(String reference, @Nullable String manageToken) {
-        return ResponseEntity.ok(toBooking(playerBookings.cancel(reference, manageToken)));
+    public ResponseEntity<Booking> cancelBooking(String reference, @Nullable String manageToken, Boolean unpaidOnly) {
+        return ResponseEntity.ok(toBooking(playerBookings.cancel(reference, manageToken,
+                Boolean.TRUE.equals(unpaidOnly))));
     }
 
     @Override
