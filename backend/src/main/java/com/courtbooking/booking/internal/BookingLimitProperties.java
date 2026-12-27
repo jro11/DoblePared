@@ -12,7 +12,11 @@ import org.springframework.validation.annotation.Validated;
  */
 @Validated
 @ConfigurationProperties("app.bookings.limits")
-record BookingLimitProperties(@Valid @DefaultValue Link link) {
+record BookingLimitProperties(
+        @Min(1) @DefaultValue("2") int liveHoldsPerEmail,
+        @Min(1) @DefaultValue("10") int liveHoldsPerIp,
+        @Min(1) @DefaultValue("10") int attemptsPerIpPerTenMinutes,
+        @Valid @DefaultValue Link link) {
 
     record Link(
             @Min(1) @DefaultValue("3") int perBookingPerHour,

@@ -30,6 +30,7 @@
     "errorDescription": "We couldn't check the club's availability. Try again.",
     "slotUnavailableToast": "That time slot is no longer available. Pick another one.",
     "invalidCheckoutUrl": "We couldn't open the payment page. Try again in a few minutes.",
+    "rateLimited": "You have unpaid bookings or made too many attempts in a row. Pay for the pending ones, or wait a few minutes and try again.",
     "validation": {
       "nameRequired": "Enter your full name.",
       "nameTooShort": "Enter at least 2 characters.",

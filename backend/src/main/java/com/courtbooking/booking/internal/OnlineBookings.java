@@ -14,6 +14,7 @@ import com.courtbooking.payment.NewPayment;
 import com.courtbooking.payment.PaymentView;
 import com.courtbooking.payment.Payments;
 import com.courtbooking.shared.ApiException;
+import com.courtbooking.shared.ClientIp;
 import com.courtbooking.shared.CourtLock;
 import com.courtbooking.shared.Ids;
 import com.courtbooking.shared.SignedInUser;
@@ -31,6 +32,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -83,13 +86,16 @@ class OnlineBookings {
     private final CheckoutTitles titles;
     private final ManageTokens tokens;
     private final SignedInUser signedInUser;
+    private final ClientIp clientIp;
+    private final BookingRateLimiter rateLimiter;
     private final Clock clock;
     private final TransactionTemplate transaction;
     private final SecureRandom random = new SecureRandom();
 
     OnlineBookings(ClubDirectory directory, SlotCatalog catalog, PlayerTermsCalculator terms, BookingStore store,
             BookingLifecycle lifecycle, CourtLock courtLock, Payments payments, CheckoutTitles titles,
-            ManageTokens tokens, SignedInUser signedInUser, Clock clock, PlatformTransactionManager transactionManager) {
+            ManageTokens tokens, SignedInUser signedInUser, ClientIp clientIp, BookingRateLimiter rateLimiter,
+            Clock clock, PlatformTransactionManager transactionManager) {
         this.directory = directory;
         this.catalog = catalog;
         this.terms = terms;
@@ -100,6 +106,8 @@ class OnlineBookings {
         this.titles = titles;
         this.tokens = tokens;
         this.signedInUser = signedInUser;
+        this.clientIp = clientIp;
+        this.rateLimiter = rateLimiter;
         this.clock = clock;
         this.transaction = new TransactionTemplate(transactionManager);
     }
@@ -110,43 +118,65 @@ class OnlineBookings {
         if (!Dates.holds(request.startsAt().atZone(club.zone()).getYear())) {
             throw new ApiException(ErrorCode.SLOT_NOT_BOOKABLE);
         }
-        // A repeated key gets the first answer even if the slot could not be booked any more.
+        // A repeated key gets the first answer even if the slot could not be booked any more,
+        // and neither counts as an attempt nor is stopped by any booking limit (spec 11).
         Optional<BookingStore.SameKey> earlier = earlier(request, club, customer);
         if (earlier.isPresent()) {
             return answerAgain(club, earlier.get());
         }
         CourtInfo court = court(club, request.courtId());
         PricedSlot slot = bookableSlot(club, court, request.startsAt());
+        String ip = clientIp.current();
 
-        Hold hold = transaction.execute(status -> hold(request, club, slot, customer));
+        Hold hold = transaction.execute(status -> hold(request, club, slot, customer, ip));
         if (hold.earlier() != null) {
             return answerAgain(club, hold.earlier());
         }
         return checkout(club, court, hold.booking(), hold.paymentId());
     }
 
-    /** Transaction A. */
-    private Hold hold(Request request, ClubInfo club, PricedSlot slot, NewBooking.Customer customer) {
+    /**
+     * Transaction A.
+     *
+     * <p>Locks are always acquired in strict order: email advisory lock, court row lock, then
+     * booking row locks. No lock is held while waiting for the payment provider.
+     */
+    private Hold hold(Request request, ClubInfo club, PricedSlot slot, NewBooking.Customer customer, String ip) {
         Optional<BookingStore.SameKey> earlier = earlier(request, club, customer);
         if (earlier.isPresent()) {
             return Hold.earlier(earlier.get());
         }
-        courtLock.acquire(slot.courtId());
-        // A request with the same key may have finished while this one waited for the lock.
+        store.lockEmail(customer.email());
+        // A request with the same key and email may have finished while this one waited for the lock.
         earlier = earlier(request, club, customer);
         if (earlier.isPresent()) {
             return Hold.earlier(earlier.get());
         }
+        courtLock.acquire(slot.courtId());
+        // A request with the same key on this court may have finished while this one waited for the lock.
+        earlier = earlier(request, club, customer);
+        if (earlier.isPresent()) {
+            return Hold.earlier(earlier.get());
+        }
+        // As precise as the database, so a repeated request answers with the same moment.
+        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
+        rateLimiter.consumeAttempt(ip);
+        if (store.countLiveHoldsByEmail(customer.email(), now) >= rateLimiter.maxLiveHoldsPerEmail()) {
+            throw new ApiException(ErrorCode.RATE_LIMITED);
+        }
+        UUID bookingId = Ids.next();
+        Instant holdExpiresAt = now.plus(holdOf(club));
+        rateLimiter.acquireHold(ip, bookingId, holdExpiresAt);
+        releaseOnRollback(bookingId);
+
         lifecycle.expireRunOutHolds(slot.courtId(), slot.startsAt(), slot.endsAt());
 
         Optional<UUID> userId = signedInUser.id();
         PlayerTerms player = terms.of(club.policy(), userId);
-        // As precise as the database, so a repeated request answers with the same moment.
-        Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        NewBooking booking = new NewBooking(Ids.next(), reference(), club.id(), slot.courtId(),
+        NewBooking booking = new NewBooking(bookingId, reference(), club.id(), slot.courtId(),
                 userId.orElse(null), slot.startsAt(), slot.endsAt(), customer, slot.priceCents(),
                 catalog.deposit(slot.priceCents(), player.depositPercent()), now,
-                now.plus(holdOf(club)), BookingPolicies.deadline(slot.startsAt(), club),
+                holdExpiresAt, BookingPolicies.deadline(slot.startsAt(), club),
                 request.idempotencyKey());
         // A slot that is taken fails here with booking_no_overlap, which becomes SLOT_TAKEN.
         if (!store.insert(booking)) {
@@ -157,6 +187,22 @@ class OnlineBookings {
                 new NewPayment(booking.id(), club.id(), booking.depositCents(), club.currency()));
         lifecycle.created(booking);
         return new Hold(booking, paymentId, null);
+    }
+
+    private void releaseOnRollback(UUID bookingId) {
+        try {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCompletion(int status) {
+                    if (status != STATUS_COMMITTED) {
+                        rateLimiter.releaseHold(bookingId);
+                    }
+                }
+            });
+        } catch (RuntimeException failure) {
+            rateLimiter.releaseHold(bookingId);
+            throw failure;
+        }
     }
 
     /** Outside any transaction. */

@@ -95,6 +95,9 @@ abstract class BookingScenario extends IntegrationTest {
     BookingLinkRateLimiter linkRateLimiter;
 
     @Autowired
+    BookingRateLimiter bookingRateLimiter;
+
+    @Autowired
     RecordedEvents events;
 
     @Autowired
@@ -110,6 +113,7 @@ abstract class BookingScenario extends IntegrationTest {
     void openTheClub() {
         payments.reset();
         linkRateLimiter.clear();
+        bookingRateLimiter.clear();
         events.all.clear();
         club = data.club().slug(SLUG).name("Club Test").insert();
         court = data.court(club).name("Cancha 1").insert();
@@ -140,10 +144,21 @@ abstract class BookingScenario extends IntegrationTest {
     }
 
     static MockHttpServletRequestBuilder bookingRequest(UUID key, String body) {
-        return withCsrf(post("/api/v1/clubs/{slug}/bookings", SLUG))
+        return bookingRequest(SLUG, key, body);
+    }
+
+    static MockHttpServletRequestBuilder bookingRequest(String slug, UUID key, String body) {
+        return withCsrf(post("/api/v1/clubs/{slug}/bookings", slug))
                 .header("Idempotency-Key", key)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(body);
+    }
+
+    static MockHttpServletRequestBuilder bookingRequestFrom(String remoteAddr, String slug, UUID key, String body) {
+        return bookingRequest(slug, key, body).with(request -> {
+            request.setRemoteAddr(remoteAddr);
+            return request;
+        });
     }
 
     record Answer(int status, String body) {

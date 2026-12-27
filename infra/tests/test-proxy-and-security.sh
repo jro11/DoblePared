@@ -250,6 +250,69 @@ if [ "$CODE_B6" != "429" ]; then
 fi
 echo "OK: with Caddy trusted, client A and client B each had their own 5-request bucket and spoofed X-Forwarded-For was ignored."
 
+# 10b-2. AC-11-10: Booking attempts through Caddy ignore spoofed X-Forwarded-For and Forwarded headers.
+BOOKING_DATE="$(node -e 'console.log(new Date(Date.now() + 2 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10))')"
+AVAIL_JSON="$(curl -ksS -u "${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}" "https://localhost:${HTTPS_PORT}/api/v1/clubs/club-demo/availability?date=${BOOKING_DATE}")"
+read -r BOOKING_COURT_ID BOOKING_STARTS_AT <<< "$(printf '%s' "$AVAIL_JSON" | node -e '
+  const data = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+  for (const c of data.courts || []) {
+    const slot = (c.slots || []).find((s) => s.status === "AVAILABLE");
+    if (slot) {
+      console.log(c.court.id + " " + slot.startsAt);
+      process.exit(0);
+    }
+  }
+  process.exit(1);
+')"
+
+send_booking_from_client() {
+  local cid="$1"
+  local spoof_ip="$2"
+  local key="$3"
+  local email="$4"
+  docker exec "$cid" sh -c '
+    curl -ksS -u "'"${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}"'" --resolve "localhost:8443:'"$CADDY_IP"'" -c /tmp/bc.txt "https://localhost:8443/api/v1/auth/session" >/dev/null
+    XSRF="$(awk '\''$6 == "XSRF-TOKEN" { print $7 }'\'' /tmp/bc.txt | tail -n 1)"
+    CODE="$(curl -ksS -u "'"${DEMO_AUTH_USER}:${DEMO_AUTH_PASS}"'" --resolve "localhost:8443:'"$CADDY_IP"'" -o /tmp/br.body -w "%{http_code}" -b /tmp/bc.txt \
+      -X POST \
+      -H "Content-Type: application/json" \
+      -H "X-XSRF-TOKEN: ${XSRF}" \
+      -H "Idempotency-Key: '"$key"'" \
+      -H "X-Forwarded-For: '"$spoof_ip"'" \
+      -H "Forwarded: for='"$spoof_ip"'" \
+      -d "{\"courtId\":\"'"$BOOKING_COURT_ID"'\",\"startsAt\":\"'"$BOOKING_STARTS_AT"'\",\"locale\":\"es\",\"customer\":{\"name\":\"Proxy Player\",\"email\":\"'"$email"'\",\"phone\":\"+5493515550000\"}}" \
+      "https://localhost:8443/api/v1/clubs/club-demo/bookings")"
+    printf "%s %s" "$CODE" "$(cat /tmp/br.body)"
+  ' | tr -d '\r'
+}
+
+for i in $(seq 1 10); do
+  KEY="$(printf '00000000-0000-4000-8000-%012d' "$i")"
+  RESP="$(send_booking_from_client "$CLIENT_A" "198.51.100.${i}" "$KEY" "booking-a-${i}@example.com")"
+  CODE="${RESP%% *}"
+  if [ "$i" -eq 1 ] && [ "$CODE" != "201" ]; then
+    echo "FAIL: AC-11-10 client A 1st booking expected 201, got $RESP" >&2
+    exit 1
+  fi
+  if [ "$i" -gt 1 ] && [ "$CODE" != "409" ]; then
+    echo "FAIL: AC-11-10 client A attempt $i expected 409 SLOT_TAKEN, got $RESP" >&2
+    exit 1
+  fi
+done
+RESP_A11="$(send_booking_from_client "$CLIENT_A" "198.51.100.11" "00000000-0000-4000-8000-000000000011" "booking-a-11@example.com")"
+CODE_A11="${RESP_A11%% *}"
+if [ "$CODE_A11" != "429" ] || ! printf '%s' "$RESP_A11" | grep -q '"code":"RATE_LIMITED"'; then
+  echo "FAIL: AC-11-10 client A 11th booking with spoofed X-Forwarded-For and Forwarded expected 429 RATE_LIMITED, got $RESP_A11" >&2
+  exit 1
+fi
+RESP_B1="$(send_booking_from_client "$CLIENT_B" "198.51.100.1" "00000000-0000-4000-8000-000000000101" "booking-b-1@example.com")"
+CODE_B1="${RESP_B1%% *}"
+if [ "$CODE_B1" = "429" ]; then
+  echo "FAIL: AC-11-10 client B should have its own booking attempt bucket, got $RESP_B1" >&2
+  exit 1
+fi
+echo "OK: AC-11-10 booking limits through Caddy ignored spoofed X-Forwarded-For and Forwarded (11th -> 429 RATE_LIMITED; client B unaffected)."
+
 # 10c. Negative control: when Caddy is NOT trusted (SERVER_TRUSTED_PROXIES=192.0.2.1/32),
 # client A and client B must share Caddy's single IP bucket (client B fails on its 1st request).
 UNTRUSTED_ENV="$WORK_DIR/demo-untrusted.env"

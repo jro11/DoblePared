@@ -3,6 +3,9 @@ package com.courtbooking.booking.internal;
 import com.courtbooking.api.model.BookingKind;
 import com.courtbooking.api.model.BookingStatus;
 import com.courtbooking.booking.CancelledBy;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -51,6 +54,32 @@ class BookingStore {
     BookingStore(JdbcClient jdbc, Clock clock) {
         this.jdbc = jdbc;
         this.clock = clock;
+    }
+
+    /**
+     * Serializes online booking creation for the same normalized email across all courts and
+     * clubs. Always acquired before {@link com.courtbooking.shared.CourtLock} and any booking
+     * row lock, and released automatically when the transaction ends.
+     */
+    void lockEmail(String email) {
+        jdbc.sql("SELECT 1 FROM pg_advisory_xact_lock(:key)")
+                .param("key", emailLockKey(email))
+                .query(Integer.class)
+                .single();
+    }
+
+    /** Live holds for a normalized email across the whole installation at {@code now}. */
+    long countLiveHoldsByEmail(String email, Instant now) {
+        return jdbc.sql("""
+                        SELECT count(*) FROM booking
+                        WHERE customer_email = lower(:email)
+                          AND status = 'PENDING_PAYMENT'
+                          AND hold_expires_at > :now
+                        """)
+                .param("email", email.strip())
+                .param("now", utc(now))
+                .query(Long.class)
+                .single();
     }
 
     Optional<BookingRow> find(UUID id) {
@@ -250,5 +279,20 @@ class BookingStore {
     /** The PostgreSQL driver does not accept an Instant. */
     private static OffsetDateTime utc(Instant instant) {
         return instant.atOffset(ZoneOffset.UTC);
+    }
+
+    private static long emailLockKey(String email) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(("booking-email:" + email.strip().toLowerCase(Locale.ROOT))
+                    .getBytes(StandardCharsets.UTF_8));
+            long key = 0;
+            for (int i = 0; i < Long.BYTES; i++) {
+                key = (key << 8) | (hash[i] & 0xFFL);
+            }
+            return key;
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is not available", exception);
+        }
     }
 }
