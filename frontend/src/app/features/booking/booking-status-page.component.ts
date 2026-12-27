@@ -8,10 +8,11 @@ import {
   signal,
 } from '@angular/core';
 import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
-import { combineLatest, of, switchMap } from 'rxjs';
+import { combineLatest, firstValueFrom, of, switchMap } from 'rxjs';
 import { Api } from '../../api/api';
+import { cancelBooking } from '../../api/fn/bookings/cancel-booking';
 import { getBooking } from '../../api/fn/bookings/get-booking';
 import { Booking } from '../../api/models/booking';
 import { isApiError } from '../../core/http/api-error';
@@ -19,6 +20,7 @@ import { AppLang, LocaleService } from '../../core/i18n/locale.service';
 import { ClubTimePipe } from '../../core/pipes/club-time.pipe';
 import { formatMoney, MoneyPipe } from '../../core/pipes/money.pipe';
 import { SessionService } from '../../core/session/session.service';
+import { ToastService } from '../../core/ui/toast.service';
 import { PlayerLayoutService } from '../../shared/layouts/player-layout/player-layout.service';
 import {
   ButtonComponent,
@@ -32,12 +34,17 @@ import {
   formatBookingDateTimeRange,
   triggerIcsDownload,
 } from './booking-calendar.util';
-import { formatRemainingDuration } from './booking-params.util';
+import { bookingScheduleQueryParams, formatRemainingDuration } from './booking-params.util';
 import { BOOKING_CLOCK } from './booking-tokens';
 import { resolveCheckoutUrl } from './checkout-url.util';
 import { ManageTokenStore } from './manage-token-store.service';
 
 type ViewState = 'loading' | 'noAccess' | 'error' | 'ready';
+
+interface TranslatedKey {
+  readonly key: string;
+  readonly scope?: string;
+}
 
 const POLL_INTERVAL_MS = 2_000;
 const POLL_TIMEOUT_MS = 60_000;
@@ -404,7 +411,7 @@ const COUNTDOWN_TICK_MS = 1_000;
 
                     <div class="flex flex-wrap items-center gap-3">
                       @if (pollingTimedOut()) {
-                        <app-button variant="primary" [busy]="checking()" (click)="checkAgain()">
+                        <app-button variant="primary" [busy]="checking()" [disabled]="cancelling()" (click)="checkAgain()">
                           {{ 'booking.status.checkAgain' | transloco }}
                         </app-button>
                       }
@@ -428,6 +435,34 @@ const COUNTDOWN_TICK_MS = 1_000;
                           </a>
                         }
                       }
+                    </div>
+
+                    <div class="space-y-2 border-t-2 border-line pt-5">
+                      @if (cancelErrorMessage(); as cancelErr) {
+                        <p
+                          role="alert"
+                          class="border-2 border-danger bg-danger-tint px-4 py-3 text-small font-semibold text-danger"
+                        >
+                          {{ cancelErr }}
+                        </p>
+                      }
+
+                      <app-button
+                        variant="secondary"
+                        [busy]="cancelling()"
+                        [disabled]="cancelling()"
+                        (click)="cancelPending(current)"
+                      >
+                        {{
+                          (cancelling()
+                            ? 'booking.status.cancellingAndChoosing'
+                            : 'booking.status.cancelAndChooseAnother') | transloco
+                        }}
+                      </app-button>
+
+                      <p class="text-small text-muted break-words">
+                        {{ 'booking.status.cancelRefundReassurance' | transloco }}
+                      </p>
                     </div>
                   </div>
 
@@ -513,6 +548,8 @@ const COUNTDOWN_TICK_MS = 1_000;
                     <div class="flex flex-wrap items-center gap-3">
                       <a
                         [routerLink]="['/c', current.club.slug]"
+                        [queryParams]="scheduleQueryParams(current)"
+                        [replaceUrl]="true"
                         class="inline-flex min-h-[3.375rem] max-w-full items-center bg-ink px-6 py-3 text-action break-words text-surface no-underline transition-colors duration-[var(--motion-fast)] hover:bg-court-strong"
                       >
                         {{ 'booking.status.pickAnotherSlot' | transloco }}
@@ -530,14 +567,125 @@ const COUNTDOWN_TICK_MS = 1_000;
 
                   <aside
                     data-booking-area="summary"
-                    class="min-w-0 border-[3px] border-ink bg-surface p-5 space-y-2 min-[900px]:sticky min-[900px]:top-6"
+                    class="min-w-0 border-[3px] border-ink bg-surface p-5 space-y-4 min-[900px]:sticky min-[900px]:top-6"
                   >
-                    <p class="text-lead text-ink break-words">
-                      {{ current.club.name }} · {{ current.court.name }}
-                    </p>
-                    <p class="text-body text-muted break-words">
-                      {{ current.startsAt | clubTime: current.club.timezone : 'datetime' }}
-                    </p>
+                    <div class="space-y-1">
+                      <p class="text-lead text-ink break-words">
+                        {{ current.club.name }} · {{ current.court.name }}
+                      </p>
+                      <p class="text-body text-muted break-words">
+                        {{ current.startsAt | clubTime: current.club.timezone : 'datetime' }}
+                      </p>
+                    </div>
+
+                    <dl class="space-y-2 border-t-2 border-line pt-4">
+                      <div class="flex flex-wrap items-baseline justify-between gap-2">
+                        <dt class="text-small text-muted">
+                          {{ depositLabelKey(current) | transloco }}
+                        </dt>
+                        <dd class="text-price text-ink">
+                          {{ current.depositCents | money }}
+                        </dd>
+                      </div>
+                      <div class="flex flex-wrap items-baseline justify-between gap-2 border-t border-line pt-2">
+                        <dt class="text-small font-semibold text-ink">
+                          {{ 'booking.detail.totalPriceLabel' | transloco }}
+                        </dt>
+                        <dd class="text-price text-ink">
+                          {{ current.priceCents | money }}
+                        </dd>
+                      </div>
+                    </dl>
+                  </aside>
+                </div>
+              </section>
+            }
+
+            @case ('CANCELLED') {
+              <section class="court-container py-8 pb-12">
+                <div
+                  class="grid grid-cols-1 gap-8 min-[900px]:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] min-[900px]:items-start min-[1100px]:gap-12"
+                >
+                  <div data-booking-area="primary" class="min-w-0 space-y-6">
+                    <div class="flex min-w-0 flex-col gap-3">
+                      <app-status-tag class="self-start" bookingStatus="CANCELLED" />
+                      <h1 class="text-title text-ink max-w-full min-w-0 [overflow-wrap:anywhere]">
+                        {{ 'booking.status.cancelledHeading' | transloco }}
+                      </h1>
+                      <p class="text-body text-muted break-words">
+                        {{ 'booking.status.cancelledDescription' | transloco }}
+                      </p>
+                    </div>
+
+                    @if (current.refund; as refund) {
+                      <div
+                        role="status"
+                        class="border-2 px-4 py-3.5 text-body font-semibold break-words"
+                        [class.border-turf]="refund.status !== 'FAILED'"
+                        [class.bg-turf-tint]="refund.status !== 'FAILED'"
+                        [class.text-turf]="refund.status !== 'FAILED'"
+                        [class.border-warn]="refund.status === 'FAILED'"
+                        [class.bg-held]="refund.status === 'FAILED'"
+                        [class.text-warn]="refund.status === 'FAILED'"
+                      >
+                        {{
+                          cancelledLatePaymentKey(refund.status)
+                            | transloco: { amount: (refund.amountCents | money) }
+                        }}
+                      </div>
+                    }
+
+                    <div class="flex flex-wrap items-center gap-3">
+                      <a
+                        [routerLink]="['/c', current.club.slug]"
+                        [queryParams]="scheduleQueryParams(current)"
+                        [replaceUrl]="true"
+                        class="inline-flex min-h-[3.375rem] max-w-full items-center bg-ink px-6 py-3 text-action break-words text-surface no-underline transition-colors duration-[var(--motion-fast)] hover:bg-court-strong"
+                      >
+                        {{ 'booking.status.pickAnotherSlot' | transloco }}
+                      </a>
+
+                      <a
+                        [routerLink]="['/reserva', current.reference]"
+                        [fragment]="fragmentForNavigation()"
+                        class="inline-flex min-h-[2.75rem] max-w-full items-center border-2 border-ink bg-surface px-5 py-2.5 text-body font-bold break-words text-ink no-underline transition-colors duration-[var(--motion-fast)] hover:bg-taken"
+                      >
+                        {{ 'booking.status.viewDetails' | transloco }}
+                      </a>
+                    </div>
+                  </div>
+
+                  <aside
+                    data-booking-area="summary"
+                    class="min-w-0 border-[3px] border-ink bg-surface p-5 space-y-4 min-[900px]:sticky min-[900px]:top-6"
+                  >
+                    <div class="space-y-1">
+                      <p class="text-lead text-ink break-words">
+                        {{ current.club.name }} · {{ current.court.name }}
+                      </p>
+                      <p class="text-body text-muted break-words">
+                        {{ current.startsAt | clubTime: current.club.timezone : 'datetime' }}
+                      </p>
+                    </div>
+
+                    <dl class="space-y-2 border-t-2 border-line pt-4">
+                      <div class="flex flex-wrap items-baseline justify-between gap-2">
+                        <dt class="text-small text-muted">
+                          {{ depositLabelKey(current) | transloco }}
+                        </dt>
+                        <dd class="text-price text-ink">
+                          {{ current.depositCents | money }}
+                        </dd>
+                      </div>
+                      <div class="flex flex-wrap items-baseline justify-between gap-2 border-t border-line pt-2">
+                        <dt class="text-small font-semibold text-ink">
+                          {{ 'booking.detail.totalPriceLabel' | transloco }}
+                        </dt>
+                        <dd class="text-price text-ink">
+                          {{ current.priceCents | money }}
+                        </dd>
+                      </div>
+                    </dl>
                   </aside>
                 </div>
               </section>
@@ -570,6 +718,7 @@ const COUNTDOWN_TICK_MS = 1_000;
 
                       <a
                         [routerLink]="['/c', current.club.slug]"
+                        [queryParams]="scheduleQueryParams(current)"
                         class="inline-flex min-h-[2.75rem] max-w-full items-center border-2 border-ink bg-surface px-5 py-2.5 text-body font-bold break-words text-ink no-underline transition-colors duration-[var(--motion-fast)] hover:bg-taken"
                       >
                         {{ 'booking.status.pickAnotherSlot' | transloco }}
@@ -600,10 +749,12 @@ const COUNTDOWN_TICK_MS = 1_000;
 export class BookingStatusPageComponent {
   private readonly api = inject(Api);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly document = inject(DOCUMENT);
   private readonly transloco = inject(TranslocoService);
   private readonly locale = inject(LocaleService);
   protected readonly session = inject(SessionService);
+  private readonly toast = inject(ToastService);
   private readonly tokenStore = inject(ManageTokenStore);
   private readonly layout = inject(PlayerLayoutService);
   private readonly clock = inject(BOOKING_CLOCK);
@@ -613,8 +764,24 @@ export class BookingStatusPageComponent {
   protected readonly booking = signal<Booking | null>(null);
   protected readonly pollingTimedOut = signal(false);
   protected readonly checking = signal(false);
+  protected readonly cancelling = signal(false);
   protected readonly errorKey = signal<string>('booking.status.errorDescription');
+  protected readonly cancelError = signal<TranslatedKey | null>(null);
   private readonly clockTick = signal(0);
+
+  protected readonly cancelErrorMessage = toSignal(
+    toObservable(this.cancelError).pipe(
+      switchMap((err) => {
+        if (!err) {
+          return of('');
+        }
+        return err.scope
+          ? this.transloco.selectTranslate(err.key, {}, err.scope)
+          : this.transloco.selectTranslate(err.key);
+      }),
+    ),
+    { initialValue: '' },
+  );
 
   private readonly whatsappMessage = toSignal(
     combineLatest([toObservable(this.booking), this.transloco.langChanges$]).pipe(
@@ -737,6 +904,90 @@ export class BookingStatusPageComponent {
     return 'booking.status.latePaymentRefundPending';
   }
 
+  protected cancelledLatePaymentKey(status: 'PENDING' | 'SUCCEEDED' | 'FAILED'): string {
+    if (status === 'SUCCEEDED') {
+      return 'booking.status.cancelledLatePaymentRefundSucceeded';
+    }
+    if (status === 'FAILED') {
+      return 'booking.status.cancelledLatePaymentRefundFailed';
+    }
+    return 'booking.status.cancelledLatePaymentRefundPending';
+  }
+
+  protected depositLabelKey(booking: Booking): string {
+    if (booking.refund) {
+      if (booking.refund.status === 'SUCCEEDED') {
+        return 'booking.detail.depositRefundedLabel';
+      }
+      if (booking.refund.status === 'PENDING') {
+        return 'booking.detail.depositRefundingLabel';
+      }
+      return 'booking.detail.depositPaidLabel';
+    }
+    if (booking.status === 'EXPIRED') {
+      return 'booking.detail.depositUnpaidLabel';
+    }
+    return 'booking.detail.depositNeutralLabel';
+  }
+
+  protected scheduleQueryParams(booking: Booking): Record<string, string> {
+    return bookingScheduleQueryParams(booking);
+  }
+
+  protected async cancelPending(current: Booking): Promise<void> {
+    if (this.cancelling()) {
+      return;
+    }
+    this.clearTimers();
+    this.cancelling.set(true);
+    this.cancelError.set(null);
+
+    try {
+      const updated = await this.api.invoke(cancelBooking, {
+        reference: current.reference,
+        unpaidOnly: true,
+        ...(this.manageToken ? { 'X-Manage-Token': this.manageToken } : {}),
+      });
+      if (this.destroyed) {
+        return;
+      }
+      await this.router.navigate(['/c', updated.club.slug], {
+        queryParams: bookingScheduleQueryParams(updated),
+        replaceUrl: true,
+      });
+    } catch (error: unknown) {
+      if (this.destroyed) {
+        return;
+      }
+      if (isApiError(error)) {
+        if (error.code === 'CANCELLATION_NOT_ALLOWED') {
+          this.cancelling.set(false);
+          await this.fetchBooking(false);
+          return;
+        }
+        if (error.code === 'NOT_FOUND') {
+          this.state.set('noAccess');
+          return;
+        }
+        if (error.code === 'NETWORK_ERROR') {
+          this.cancelError.set({ key: 'errors.network' });
+        } else {
+          this.cancelError.set({ key: error.code, scope: 'errors' });
+        }
+      } else {
+        this.cancelError.set({ key: 'INTERNAL_ERROR', scope: 'errors' });
+      }
+      if (!this.isHidden() && this.booking()?.status === 'PENDING_PAYMENT') {
+        this.startCountdownTimer();
+        if (!this.pollingTimedOut()) {
+          this.scheduleNextPoll();
+        }
+      }
+    } finally {
+      this.cancelling.set(false);
+    }
+  }
+
   protected downloadCalendar(booking: Booking): void {
     const lang = this.locale.lang();
     const sport = this.transloco.translate(`ui.sports.${booking.court.sport}`);
@@ -823,6 +1074,23 @@ export class BookingStatusPageComponent {
       });
 
       if (this.destroyed || loadId !== this.activeLoadId) {
+        return;
+      }
+
+      if (loaded.status === 'EXPIRED' && !loaded.refund) {
+        this.clearTimers();
+        this.layout.setHeaderTone('surface');
+        const message = await firstValueFrom(
+          this.transloco.selectTranslate('status.paymentIncompleteToast', {}, 'booking'),
+        );
+        if (this.destroyed || loadId !== this.activeLoadId) {
+          return;
+        }
+        this.toast.warning(message);
+        await this.router.navigate(['/c', loaded.club.slug], {
+          queryParams: bookingScheduleQueryParams(loaded),
+          replaceUrl: true,
+        });
         return;
       }
 

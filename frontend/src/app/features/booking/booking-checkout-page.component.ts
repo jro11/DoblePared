@@ -38,6 +38,7 @@ import { MoneyPipe } from '../../core/pipes/money.pipe';
 import { SessionService } from '../../core/session/session.service';
 import { ToastService } from '../../core/ui/toast.service';
 import { PlayerLayoutService } from '../../shared/layouts/player-layout/player-layout.service';
+import { BackLinkComponent } from '../../shared/ui/back-link/back-link.component';
 import {
   ButtonComponent,
   EmptyStateComponent,
@@ -87,6 +88,7 @@ interface TranslatedKey {
     TranslocoPipe,
     MoneyPipe,
     ClubTimePipe,
+    BackLinkComponent,
     ButtonComponent,
     FieldComponent,
     InputDirective,
@@ -96,7 +98,15 @@ interface TranslatedKey {
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="court-container py-8 pb-12">
+    <div class="court-container pt-4 pb-12">
+      @if (state() !== 'loading' && backLinkTarget(); as back) {
+        <app-back-link
+          [label]="'nav.schedule' | transloco"
+          [to]="back.to"
+          [queryParams]="back.queryParams"
+          class="mb-4"
+        />
+      }
       @switch (state()) {
         @case ('loading') {
           <div
@@ -217,16 +227,6 @@ interface TranslatedKey {
                       </dd>
                     </div>
                   </dl>
-
-                  <div class="border-t-2 border-ink pt-4">
-                    <a
-                      [routerLink]="['/c', sel.clubSlug]"
-                      [queryParams]="{ dia: sel.day, deporte: sportParam(sel.court) }"
-                      class="inline-flex min-h-[2.75rem] max-w-full items-center border-2 border-ink bg-surface px-3.5 text-small font-bold break-words text-ink no-underline transition-colors duration-[var(--motion-fast)] hover:bg-ink hover:text-surface"
-                    >
-                      {{ 'booking.checkout.backToClub' | transloco }}
-                    </a>
-                  </div>
                 </div>
               </aside>
 
@@ -362,7 +362,28 @@ export class BookingCheckoutPageComponent {
 
   protected readonly state = signal<ViewState>('loading');
   protected readonly selection = signal<CheckoutSelection | null>(null);
+  private readonly requestedClubSlug = signal('');
+  private readonly requestedDay = signal('');
   protected readonly submitting = signal(false);
+
+  protected readonly backLinkTarget = computed(() => {
+    const sel = this.selection();
+    if (sel) {
+      return {
+        to: ['/c', sel.clubSlug] as readonly string[],
+        queryParams: { dia: sel.day, deporte: sportToQueryParam(sel.court.sport) },
+      };
+    }
+    const slug = this.requestedClubSlug();
+    if (!slug) {
+      return null;
+    }
+    const day = this.requestedDay();
+    return {
+      to: ['/c', slug] as readonly string[],
+      queryParams: isValidLocalDate(day) ? { dia: day } : null,
+    };
+  });
   protected readonly loadErrorKey = signal<string>('booking.checkout.errorDescription');
   protected readonly submitError = signal<TranslatedKey | null>(null);
   protected readonly submitErrorMessage = toSignal(
@@ -634,6 +655,7 @@ export class BookingCheckoutPageComponent {
           dia: sel.day,
           deporte: sportToQueryParam(sel.court.sport),
         },
+        replaceUrl: true,
       });
       return undefined;
     }
@@ -705,6 +727,8 @@ export class BookingCheckoutPageComponent {
     const day = params.get('dia')?.trim() ?? '';
     const courtId = params.get('cancha')?.trim() ?? '';
     const hour = params.get('hora')?.trim() ?? '';
+    this.requestedClubSlug.set(clubSlug);
+    this.requestedDay.set(day);
 
     if (!clubSlug) {
       this.selection.set(null);
@@ -716,6 +740,7 @@ export class BookingCheckoutPageComponent {
       this.toast.warning(await this.translateAsync('checkout.slotUnavailableToast', 'booking'));
       await this.router.navigate(['/c', clubSlug], {
         queryParams: isValidLocalDate(day) ? { dia: day } : {},
+        replaceUrl: true,
       });
       return;
     }
@@ -746,6 +771,7 @@ export class BookingCheckoutPageComponent {
             dia: day,
             ...(matched ? { deporte: sportToQueryParam(matched.court.sport) } : {}),
           },
+          replaceUrl: true,
         });
         return;
       }
@@ -759,6 +785,7 @@ export class BookingCheckoutPageComponent {
             dia: day,
             ...(sport ? { deporte: sportToQueryParam(sport) } : {}),
           },
+          replaceUrl: true,
         });
         return;
       }

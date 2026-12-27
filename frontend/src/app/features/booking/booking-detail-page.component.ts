@@ -22,6 +22,7 @@ import { formatMoney, MoneyPipe } from '../../core/pipes/money.pipe';
 import { SessionService } from '../../core/session/session.service';
 import { ToastService } from '../../core/ui/toast.service';
 import { PlayerLayoutService } from '../../shared/layouts/player-layout/player-layout.service';
+import { BackLinkComponent } from '../../shared/ui/back-link/back-link.component';
 import {
   ButtonComponent,
   DialogComponent,
@@ -35,6 +36,7 @@ import {
   formatBookingDateTimeRange,
   triggerIcsDownload,
 } from './booking-calendar.util';
+import { bookingScheduleQueryParams } from './booking-params.util';
 import { BOOKING_CLOCK } from './booking-tokens';
 import { resolveCheckoutUrl } from './checkout-url.util';
 import { ManageTokenStore } from './manage-token-store.service';
@@ -53,6 +55,7 @@ interface TranslatedKey {
     TranslocoPipe,
     MoneyPipe,
     ClubTimePipe,
+    BackLinkComponent,
     ButtonComponent,
     DialogComponent,
     SkeletonComponent,
@@ -61,7 +64,7 @@ interface TranslatedKey {
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <section class="court-container py-8 pb-12">
+    <section class="court-container pt-4 pb-12">
       @switch (state()) {
         @case ('loading') {
           <div
@@ -138,6 +141,11 @@ interface TranslatedKey {
 
         @case ('ready') {
           @if (booking(); as current) {
+            <app-back-link
+              [label]="current.club.name"
+              [to]="['/c', current.club.slug]"
+              class="mb-4"
+            />
             <div
               class="grid grid-cols-1 gap-8 min-[900px]:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] min-[900px]:items-start min-[1100px]:gap-12"
             >
@@ -233,7 +241,7 @@ interface TranslatedKey {
                               | transloco: { amount: (refund.amountCents | money) }
                           }}
                         }
-                      } @else if (current.cancelledBy === 'CUSTOMER') {
+                      } @else if (current.cancelledBy === 'CUSTOMER' && !isRefundableNow(current)) {
                         {{ 'booking.detail.noRefund' | transloco }}
                       } @else {
                         {{ 'booking.detail.noRefundNeutral' | transloco }}
@@ -339,6 +347,7 @@ interface TranslatedKey {
                   } @else {
                     <a
                       [routerLink]="['/c', current.club.slug]"
+                      [queryParams]="scheduleQueryParams(current)"
                       class="inline-flex min-h-[3.375rem] max-w-full items-center bg-ink px-6 py-3 text-action break-words text-surface no-underline transition-colors duration-[var(--motion-fast)] hover:bg-court-strong"
                     >
                       {{ 'booking.detail.bookAgain' | transloco }}
@@ -368,12 +377,7 @@ interface TranslatedKey {
                   <div class="min-w-0">
                     <dt class="text-small text-muted">{{ 'booking.detail.clubLabel' | transloco }}</dt>
                     <dd class="mt-0.5 text-body font-bold text-ink break-words">
-                      <a
-                        [routerLink]="['/c', current.club.slug]"
-                        class="text-court underline decoration-2 underline-offset-4 hover:text-court-strong"
-                      >
-                        {{ current.club.name }}
-                      </a>
+                      {{ current.club.name }}
                     </dd>
                   </div>
 
@@ -439,14 +443,16 @@ interface TranslatedKey {
                       </dd>
                     </div>
 
-                    <div class="flex flex-wrap items-baseline justify-between gap-2">
-                      <dt class="text-small text-muted">
-                        {{ 'booking.detail.balanceAtClubLabel' | transloco }}
-                      </dt>
-                      <dd class="text-price text-ink">
-                        {{ balanceCents(current) | money }}
-                      </dd>
-                    </div>
+                    @if (showsClubBalance(current)) {
+                      <div class="flex flex-wrap items-baseline justify-between gap-2">
+                        <dt class="text-small text-muted">
+                          {{ 'booking.detail.balanceAtClubLabel' | transloco }}
+                        </dt>
+                        <dd class="text-price text-ink">
+                          {{ balanceCents(current) | money }}
+                        </dd>
+                      </div>
+                    }
 
                     <div class="flex flex-wrap items-baseline justify-between gap-2 border-t border-line pt-2.5">
                       <dt class="text-small font-semibold text-ink">
@@ -618,6 +624,14 @@ export class BookingDetailPageComponent {
 
   protected balanceCents(booking: Booking): number {
     return Math.max(0, booking.priceCents - booking.depositCents);
+  }
+
+  protected showsClubBalance(booking: Booking): boolean {
+    return booking.status !== 'CANCELLED' && booking.status !== 'EXPIRED';
+  }
+
+  protected scheduleQueryParams(booking: Booking): Record<string, string> {
+    return bookingScheduleQueryParams(booking);
   }
 
   protected fragmentForNavigation(): string | undefined {
