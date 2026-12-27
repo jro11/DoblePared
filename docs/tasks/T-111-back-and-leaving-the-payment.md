@@ -31,6 +31,7 @@ You may create and edit only these paths:
 3. A payment that ends without money takes the player back to the schedule (spec 07, *Return from checkout*).
 4. The waiting screen and the simulator offer "Cancelar y elegir otro horario". In the simulator, "Rechazar" becomes "Simular tarjeta rechazada".
 5. A cancelled or expired booking stops showing "Saldo en el club" (spec 07, *Booking page*).
+6. A unit test of `BookingRateLimiter` for the limit of live holds per IP with parallel calls. The one that goes through HTTP only notices a missing lock in about half of its runs; this one has to notice it every time.
 
 ## Acceptance criteria
 
@@ -48,6 +49,7 @@ Each one has a test with its id in the name.
 Run it and paste the result in the pull request.
 
 - [ ] `cd backend && ./mvnw verify`, and the parallel test of AC-03-20 20 times in a row
+- [ ] The test of point 6 failing 10 times out of 10 without the lock, and passing with it
 - [ ] `cd frontend && npm run check`
 - [ ] The verify skill, with a journey for each way out: rejected, cancelled while waiting, cancelled in the simulator
 - [ ] Screenshots at 390 and 1280 px, in both languages, for the owner to judge

@@ -25,10 +25,10 @@ One file per task, written so an agent can work with it alone. The orchestrator 
 | [T-105](T-105-club-page.md) | Club page | T-005 | strong | L | done |
 | [T-106](T-106-payment-core.md) | Payments with the fake provider | T-004 | strong | L | done |
 | [T-107](T-107-booking-frontend.md) | Booking, payment and cancellation screens | T-005 | strong | L | done |
-| [T-108](T-108-player-e2e.md) | Complete journey of a player | T-101, T-102, T-104, T-105, T-106, T-107, T-110, T-111 | strong | M | todo |
+| [T-108](T-108-player-e2e.md) | Complete journey of a player | T-101, T-102, T-104, T-105, T-106, T-107, T-110, T-111 | strong | M | in progress |
 | [T-109](T-109-deployment.md) | Deployment | T-004 | standard | M | done |
-| [T-110](T-110-booking-limits.md) | Limits on bookings | T-104, T-107, T-109, T-112 | strong | S | in progress |
-| [T-111](T-111-back-and-leaving-the-payment.md) | Going back, and leaving the payment | T-102, T-105, T-107, T-110, T-112 | strong | M | todo |
+| [T-110](T-110-booking-limits.md) | Limits on bookings | T-104, T-107, T-109, T-112 | strong | S | done |
+| [T-111](T-111-back-and-leaving-the-payment.md) | Going back, and leaving the payment | T-102, T-105, T-107, T-110, T-112 | strong | M | in progress |
 | [T-112](T-112-review-fixes.md) | Fixes of the review, and the link of a booking | T-002, T-104, T-106 | strong | M | done |
 | [T-113](T-113-closed-demo.md) | Demo behind a password | T-109 | strong | S | done |
 
