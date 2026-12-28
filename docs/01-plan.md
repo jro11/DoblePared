@@ -83,7 +83,7 @@ Tasks in the same row never touch the same files; it was checked by script again
 | 4 | T-103, T-106, T-101, T-005 | The owner approves T-005 by looking at it |
 | 5 | T-104, T-105, T-107, T-102, T-109 | T-104 starts when T-103 is merged; the screens, when T-005 is |
 | 6 | T-112, T-113, then T-110, then T-111 | T-112, T-110 and T-111 one after another: they touch the same files of `booking` |
-| 7 | T-108 | Then **Gate 1** |
+| 7 | T-108, then T-114 | Then **Gate 1** |
 | 8 | T-203, T-204, T-201, T-202 | |
 | 9 | T-206, T-207, T-205 | |
 | 10 | T-208 | Then **Gate 2** |

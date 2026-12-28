@@ -17,7 +17,15 @@ Every call carries the club. Today all clubs resolve to the same credentials thr
 
 ## Adapters
 
-**Fake.** For development, tests and the demo. The checkout URL is `/dev/checkout/{orderId}`, a page of our own that says clearly it is a simulation, with "Pagar" and "Rechazar". It follows exactly the same path as a real notification from "process the order" on. It can be told to fail, delay or repeat, for tests.
+**Fake.** For development, tests and the demo. The checkout URL is `/dev/checkout/{orderId}`, a page of our own that says clearly it is a simulation, with "Pagar" and "Simular tarjeta rechazada". It follows exactly the same path as a real notification from "process the order" on. It can be told to fail, delay or repeat, for tests.
+
+Like a real provider, it does not forget its orders when the application restarts. It has no table of its own: an order that is not in memory is rebuilt from the `payment` with that `provider_order_id` and the provider `FAKE`, with its amount, currency, checkout URL and reference. What the payment says decides the state of the order:
+
+| Payment | Order |
+|---|---|
+| `CREATED`, `EXPIRED` | Open: it can still be paid, also late |
+| `PAID` | Paid, whatever its refund says |
+| `FAILED`, `REFUNDED`, `CHARGED_BACK` | The same |
 
 **Mercado Pago.** Checkout Pro on the **Orders API**. Most examples on the internet, and most AI models, use the older *preferences* API (`/checkout/preferences`). Do not use it.
 
@@ -111,3 +119,6 @@ The club can return a deposit from the panel of Mercado Pago, without us. We lea
 - **AC-04-09** Card data, tokens and secrets never appear in logs. A test checks the masking.
 - **AC-04-10** The same contract test suite passes for the fake adapter and for Mercado Pago against WireMock.
 - **AC-04-11** Given a paid booking whose deposit is returned from the provider's panel, then the refund is recorded once with the reason `PROVIDER_PANEL`, the owners of the club and the player are told once, and the booking stays `CONFIRMED`, also with repeated notifications. If it is cancelled later, no second refund is sent.
+- **AC-04-12** Given an open payment and a fake that lost its memory, when the player approves it, then the booking is `CONFIRMED`; when they reject it, the slot is free again; and when the hold had expired, it follows the rules of a late payment.
+- **AC-04-13** Given a booking paid before the fake lost its memory, when it is cancelled in time, then the refund is `SUCCEEDED` and the payment `REFUNDED`. A refund that was already `PENDING` with failed attempts finishes on its next attempt.
+- **AC-04-14** Given a finished order and a fake that lost its memory, then the opposite outcome is a `CONFLICT` and changes nothing, and an order already refunded is not refunded again. An order that no payment has is still `NOT_FOUND`.
