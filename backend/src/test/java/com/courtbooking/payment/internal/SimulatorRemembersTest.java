@@ -56,6 +56,8 @@ class SimulatorRemembersTest extends IntegrationTest {
     @Autowired
     private Reconciliation reconciliation;
     @Autowired
+    private PaymentProcessor processor;
+    @Autowired
     private RefundSender refunds;
     @Autowired
     private Payments payments;
@@ -236,6 +238,33 @@ class SimulatorRemembersTest extends IntegrationTest {
         ProviderRefund answer = provider.refund(
                 new RefundRequest(new ClubId(club), booked.orderId(), UUID.randomUUID(), DEPOSIT));
         assertThat(answer.providerOrderId()).isEqualTo(booked.orderId());
+        assertThat(provider.timesRefunded(booked.orderId())).isZero();
+
+        mvc.perform(withCsrf(post("/api/v1/dev/fake-payments/{orderId}/approve", booked.orderId())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
+        mvc.perform(withCsrf(post("/api/v1/dev/fake-payments/{orderId}/reject", booked.orderId())))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
+    }
+
+    @Test
+    void ac_04_14_chargedBackOrderAfterMemoryLossStaysChargedBackAndCannotBeRefundedOrResolved() throws Exception {
+        Booked booked = book(slot(2, "18:00"));
+        mvc.perform(withCsrf(post("/api/v1/dev/fake-payments/{orderId}/approve", booked.orderId())))
+                .andExpect(status().isNoContent());
+        provider.change(booked.orderId(), OrderStatus.CHARGED_BACK);
+        processor.process(booked.orderId());
+        assertThat(paymentStatus(booked.paymentId())).isEqualTo(PaymentStatus.CHARGED_BACK);
+
+        provider.reset();
+
+        assertThat(provider.getOrder(new ClubId(club), booked.orderId()).status())
+                .isEqualTo(OrderStatus.CHARGED_BACK);
+        assertThatThrownBy(() -> provider.refund(
+                new RefundRequest(new ClubId(club), booked.orderId(), UUID.randomUUID(), DEPOSIT)))
+                .isInstanceOf(PaymentGatewayException.class)
+                .isNotInstanceOf(OrderNotFoundException.class);
         assertThat(provider.timesRefunded(booked.orderId())).isZero();
 
         mvc.perform(withCsrf(post("/api/v1/dev/fake-payments/{orderId}/approve", booked.orderId())))
