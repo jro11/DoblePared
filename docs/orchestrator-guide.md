@@ -7,12 +7,12 @@ Update *Where we are* at the end of each day and at each gate.
 ## Where we are
 
 - **Phase 0:** finished. Gate 0 approved by the owner on 2026-12-22.
-- **Phase 1:** T-108 and T-111 are merged since 2026-12-28; only T-114 is left. **Gate 1 is open:** the owner is doing it. Start nothing of phase 2 before they approve it.
+- **Phase 1:** finished. Gate 1 approved by the owner on 2026-12-28. Still to repeat on a real phone after the first deployment.
+- **Phase 2:** not started. The owner asked to wait for their word on 2026-12-28.
 - **Name:** the product is Doble Pared since 2026-12-23 (PR 23). The first migration changed with it, so a local database from before must be created again.
 - Nothing is deployed: there will be one server, only for the demo.
-- **Known, found while preparing Gate 1:** the fake provider keeps its orders in memory. After a restart of the backend an open payment cannot be finished, and the refund of a booking paid before the restart stays `PENDING`. It affects local use and the demo. T-114 corrects it; the owner approved it on 2026-12-28.
 - The owner saw the screens of T-102, T-105 and T-107 on 2026-12-23. They approved the two columns of T-107 on 2026-12-26 and the look of T-111 on 2026-12-28.
-- To suggest to the owner at gate 1: make `E2E` a required check of `develop`. Today it runs but does not block.
+- To suggest to the owner before phase 2: make `E2E` a required check of `develop`. Today it runs but does not block.
 
 ## The owner
 
