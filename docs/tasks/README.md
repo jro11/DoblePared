@@ -31,7 +31,7 @@ One file per task, written so an agent can work with it alone. The orchestrator 
 | [T-111](T-111-back-and-leaving-the-payment.md) | Going back, and leaving the payment | T-102, T-105, T-107, T-110, T-112 | strong | M | done |
 | [T-112](T-112-review-fixes.md) | Fixes of the review, and the link of a booking | T-002, T-104, T-106 | strong | M | done |
 | [T-113](T-113-closed-demo.md) | Demo behind a password | T-109 | strong | S | done |
-| [T-114](T-114-simulator-remembers.md) | The simulator remembers its orders | T-106, T-111 | strong | S | in progress |
+| [T-114](T-114-simulator-remembers.md) | The simulator remembers its orders | T-106, T-111 | strong | S | done |
 
 ## Phase 2. A club can work with it
 
