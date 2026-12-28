@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -27,7 +28,7 @@ import org.springframework.stereotype.Component;
  * <p>Lock order: the payment row first, then its refund.
  */
 @Component
-class PaymentStore {
+class PaymentStore implements FakeOrderLookup {
 
     private static final String PAYMENT = """
             SELECT id, booking_id, club_id, provider_order_id, status, amount_cents, currency, checkout_url,
@@ -72,6 +73,28 @@ class PaymentStore {
                 .param("orderId", providerOrderId)
                 .query(PaymentStore::payment)
                 .optional();
+    }
+
+    @Override
+    public Optional<ProviderOrder> findFakeOrder(String providerOrderId) {
+        if (providerOrderId == null) {
+            return Optional.empty();
+        }
+        return findByOrder(PaymentProvider.FAKE, providerOrderId).map(PaymentStore::toFakeOrder);
+    }
+
+    @Override
+    public Optional<ProviderOrder> findFakeOrderByReference(String externalReference) {
+        UUID paymentId = parseUuid(externalReference);
+        if (paymentId == null) {
+            return Optional.empty();
+        }
+        return jdbc.sql(PAYMENT + "WHERE id = :id AND provider = :provider AND provider_order_id IS NOT NULL")
+                .param("id", paymentId)
+                .param("provider", PaymentProvider.FAKE.name())
+                .query(PaymentStore::payment)
+                .optional()
+                .map(PaymentStore::toFakeOrder);
     }
 
     /** Holds the row until the transaction ends. Everything that changes the status starts here. */
@@ -392,6 +415,35 @@ class PaymentStore {
     private static @Nullable Instant instant(ResultSet row, String column) throws SQLException {
         OffsetDateTime value = row.getObject(column, OffsetDateTime.class);
         return value == null ? null : value.toInstant();
+    }
+
+    private static ProviderOrder toFakeOrder(PaymentRow row) {
+        OrderStatus status = switch (row.status()) {
+            case CREATED, EXPIRED -> OrderStatus.PENDING;
+            case PAID -> OrderStatus.PAID;
+            case FAILED -> OrderStatus.FAILED;
+            case REFUNDED -> OrderStatus.REFUNDED;
+            case CHARGED_BACK -> OrderStatus.CHARGED_BACK;
+        };
+        return new ProviderOrder(
+                row.providerOrderId(),
+                status,
+                status.name().toLowerCase(Locale.ROOT),
+                row.amountCents(),
+                row.currency(),
+                row.id().toString(),
+                row.checkoutUrl());
+    }
+
+    private static @Nullable UUID parseUuid(@Nullable String value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            return UUID.fromString(value);
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
     }
 
     /** The PostgreSQL driver does not accept an Instant. */

@@ -233,6 +233,14 @@ describe('DevCheckoutPageComponent', () => {
 
     expect(element().querySelector('app-empty-state')).not.toBeNull();
     expect(text()).toContain('No encontramos esa orden');
+    expect(text()).toContain('Puede que el link esté mal. Reservá el horario de nuevo.');
+    expect(text()).not.toContain('reiniciado');
+
+    TestBed.inject(TranslocoService).setActiveLang('en');
+    await settle();
+
+    expect(text()).toContain('The link may be wrong. Book the time slot again.');
+    expect(text()).not.toContain('restarted');
   });
 
   it('says so when the order already ended in another way', async () => {

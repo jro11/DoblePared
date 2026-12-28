@@ -3,6 +3,7 @@ package com.courtbooking.payment.internal.fake;
 import com.courtbooking.payment.internal.CheckoutRequest;
 import com.courtbooking.payment.internal.CheckoutSession;
 import com.courtbooking.payment.internal.ClubId;
+import com.courtbooking.payment.internal.FakeOrderLookup;
 import com.courtbooking.payment.internal.OrderNotFoundException;
 import com.courtbooking.payment.internal.OrderStatus;
 import com.courtbooking.payment.internal.PaymentGateway;
@@ -19,17 +20,22 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import org.jspecify.annotations.Nullable;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
- * A payment provider in memory, for development, tests and the demo. It forgets its
- * orders when the application restarts.
+ * A payment provider for development, tests and the demo. Orders are kept in memory
+ * and, when absent after a restart, rebuilt from {@code payment} outside the lock of
+ * the fake so an order already in memory always wins (spec 04).
  *
  * <p>Tests tell it to fail ({@link #failNext}), to do what was asked and lose the
  * answer ({@link #loseNextAnswer}) or to take its time ({@link #beforeCall},
@@ -42,6 +48,7 @@ public class FakeGateway implements PaymentGateway {
 
     public enum Operation { CREATE, GET, FIND, REFUND }
 
+    private final FakeOrderLookup storedOrders;
     private final Map<String, ProviderOrder> orders = new HashMap<>();
     private final Map<String, String> orderIdsByReference = new HashMap<>();
     private final Map<Operation, Integer> failures = new EnumMap<>(Operation.class);
@@ -52,28 +59,68 @@ public class FakeGateway implements PaymentGateway {
     private final Map<String, Integer> refunds = new HashMap<>();
     private final List<UUID> refundKeys = new ArrayList<>();
 
+    public FakeGateway() {
+        this(FakeOrderLookup.NONE);
+    }
+
+    @Autowired
+    public FakeGateway(FakeOrderLookup storedOrders) {
+        this.storedOrders = Objects.requireNonNull(storedOrders);
+    }
+
     @Override
     public CheckoutSession createCheckout(CheckoutRequest request) {
-        return call(Operation.CREATE, () -> {
-            String reference = request.paymentId().toString();
-            String orderId = orderIdsByReference.computeIfAbsent(reference, key -> "fake-" + UUID.randomUUID());
-            String url = "/dev/checkout/" + orderId + "?reference="
-                    + URLEncoder.encode(request.bookingReference(), StandardCharsets.UTF_8);
-            orders.putIfAbsent(orderId, new ProviderOrder(orderId, OrderStatus.PENDING, "pending",
-                    request.amountCents(), request.currency(), reference, url));
-            return new CheckoutSession(orderId, url);
-        });
+        String reference = request.paymentId().toString();
+        return call(
+                Operation.CREATE,
+                () -> {
+                    ProviderOrder existing = findInMemoryByReference(reference);
+                    return existing == null ? null : sessionOf(existing, request);
+                },
+                () -> loadByReference(reference),
+                loaded -> {
+                    ProviderOrder current = findInMemoryByReference(reference);
+                    if (current == null) {
+                        if (loaded.isPresent()) {
+                            current = rememberIfAbsent(loaded.get());
+                        } else {
+                            String orderId = "fake-" + UUID.randomUUID();
+                            String url = checkoutUrl(orderId, request.bookingReference());
+                            current = new ProviderOrder(orderId, OrderStatus.PENDING, "pending",
+                                    request.amountCents(), request.currency(), reference, url);
+                            orders.put(orderId, current);
+                            orderIdsByReference.put(reference, orderId);
+                        }
+                    }
+                    return sessionOf(current, request);
+                });
     }
 
     @Override
     public ProviderOrder getOrder(ClubId club, String providerOrderId) {
-        return call(Operation.GET, () -> required(providerOrderId));
+        return call(
+                Operation.GET,
+                () -> orders.get(providerOrderId),
+                () -> loadByOrderId(providerOrderId),
+                loaded -> requireOrRemember(providerOrderId, loaded));
     }
 
     @Override
     public Optional<ProviderOrder> findOrder(ClubId club, String externalReference, Instant createdAt) {
-        return call(Operation.FIND, () -> Optional.ofNullable(orderIdsByReference.get(externalReference))
-                .map(orders::get));
+        return call(
+                Operation.FIND,
+                () -> {
+                    ProviderOrder existing = findInMemoryByReference(externalReference);
+                    return existing == null ? null : Optional.of(existing);
+                },
+                () -> loadByReference(externalReference),
+                loaded -> {
+                    ProviderOrder current = findInMemoryByReference(externalReference);
+                    if (current != null) {
+                        return Optional.of(current);
+                    }
+                    return loaded.map(this::rememberIfAbsent);
+                });
     }
 
     @Override
@@ -81,43 +128,49 @@ public class FakeGateway implements PaymentGateway {
         synchronized (this) {
             refundKeys.add(request.refundId());
         }
-        return call(Operation.REFUND, () -> {
-            ProviderOrder order = required(request.providerOrderId());
-            if (order.status() != OrderStatus.REFUNDED) {
-                if (order.status() != OrderStatus.PAID) {
-                    throw new PaymentGatewayException("The order is not paid: " + order.providerStatus());
-                }
-                change(order.id(), OrderStatus.REFUNDED);
-                refunds.merge(order.id(), 1, Integer::sum);
-            }
-            return new ProviderRefund(order.id());
-        });
+        String orderId = request.providerOrderId();
+        return call(
+                Operation.REFUND,
+                () -> {
+                    ProviderOrder existing = orders.get(orderId);
+                    return existing == null ? null : applyRefund(existing);
+                },
+                () -> loadByOrderId(orderId),
+                loaded -> applyRefund(requireOrRemember(orderId, loaded)));
     }
 
     /** The payer finishes the checkout. Empty when there is no such order; a finished one does not change. */
-    public synchronized Optional<OrderStatus> resolve(String orderId, boolean approved) {
-        ProviderOrder order = orders.get(orderId);
-        if (order == null) {
-            return Optional.empty();
+    public Optional<OrderStatus> resolve(String orderId, boolean approved) {
+        synchronized (this) {
+            ProviderOrder existing = orders.get(orderId);
+            if (existing != null) {
+                return Optional.of(finish(existing, approved));
+            }
         }
-        if (order.status() == OrderStatus.PENDING) {
-            change(orderId, approved ? OrderStatus.PAID : OrderStatus.FAILED);
+        Optional<ProviderOrder> loaded = loadByOrderId(orderId);
+        synchronized (this) {
+            ProviderOrder current = orders.get(orderId);
+            if (current == null) {
+                if (loaded.isEmpty()) {
+                    return Optional.empty();
+                }
+                current = rememberIfAbsent(loaded.get());
+            }
+            return Optional.of(finish(current, approved));
         }
-        return Optional.of(orders.get(orderId).status());
     }
 
-    public synchronized void change(String orderId, OrderStatus status) {
-        replace(orderId, order -> new ProviderOrder(order.id(), status, status.name().toLowerCase(Locale.ROOT),
-                order.amountCents(), order.currency(), order.externalReference(), order.checkoutUrl()));
+    public void change(String orderId, OrderStatus status) {
+        replace(orderId, order -> withStatus(order, status));
     }
 
     /** The order says it was paid with another amount or currency than what was asked. */
-    public synchronized void changeAmount(String orderId, long amountCents, String currency) {
+    public void changeAmount(String orderId, long amountCents, String currency) {
         replace(orderId, order -> new ProviderOrder(order.id(), order.status(), order.providerStatus(), amountCents,
                 currency, order.externalReference(), order.checkoutUrl()));
     }
 
-    public synchronized void changeReference(String orderId, String externalReference) {
+    public void changeReference(String orderId, String externalReference) {
         replace(orderId, order -> new ProviderOrder(order.id(), order.status(), order.providerStatus(),
                 order.amountCents(), order.currency(), externalReference, order.checkoutUrl()));
     }
@@ -168,7 +221,11 @@ public class FakeGateway implements PaymentGateway {
         refundKeys.clear();
     }
 
-    private <T> T call(Operation operation, Supplier<T> work) {
+    private <T> T call(
+            Operation operation,
+            Supplier<@Nullable T> fromMemory,
+            Supplier<Optional<ProviderOrder>> load,
+            Function<Optional<ProviderOrder>, T> afterLoad) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("The provider was called inside a database transaction: " + operation);
         }
@@ -179,7 +236,13 @@ public class FakeGateway implements PaymentGateway {
             if (consume(failures, operation)) {
                 throw new PaymentGatewayException("Fake failure of " + operation);
             }
-            answer = work.get();
+            answer = fromMemory.get();
+        }
+        if (answer == null) {
+            Optional<ProviderOrder> loaded = load.get();
+            synchronized (this) {
+                answer = afterLoad.apply(loaded);
+            }
         }
         hook(after, operation);
         synchronized (this) {
@@ -188,6 +251,96 @@ public class FakeGateway implements PaymentGateway {
             }
         }
         return answer;
+    }
+
+    private Optional<ProviderOrder> loadByOrderId(String orderId) {
+        try {
+            return storedOrders.findFakeOrder(orderId);
+        } catch (RuntimeException failure) {
+            throw new PaymentGatewayException("Could not load fake order " + orderId, failure);
+        }
+    }
+
+    private Optional<ProviderOrder> loadByReference(String externalReference) {
+        try {
+            return storedOrders.findFakeOrderByReference(externalReference);
+        } catch (RuntimeException failure) {
+            throw new PaymentGatewayException("Could not load fake order for reference " + externalReference, failure);
+        }
+    }
+
+    /** Caller holds {@code this}. */
+    private @Nullable ProviderOrder findInMemoryByReference(String externalReference) {
+        String orderId = orderIdsByReference.get(externalReference);
+        return orderId == null ? null : orders.get(orderId);
+    }
+
+    /** Caller holds {@code this}. Keeps whatever is already in memory. */
+    private ProviderOrder rememberIfAbsent(ProviderOrder loaded) {
+        ProviderOrder existing = orders.get(loaded.id());
+        if (existing != null) {
+            orderIdsByReference.putIfAbsent(existing.externalReference(), existing.id());
+            return existing;
+        }
+        String existingId = orderIdsByReference.get(loaded.externalReference());
+        if (existingId != null) {
+            ProviderOrder byReference = orders.get(existingId);
+            if (byReference != null) {
+                return byReference;
+            }
+        }
+        orders.put(loaded.id(), loaded);
+        orderIdsByReference.put(loaded.externalReference(), loaded.id());
+        return loaded;
+    }
+
+    /** Caller holds {@code this}. */
+    private ProviderOrder requireOrRemember(String orderId, Optional<ProviderOrder> loaded) {
+        ProviderOrder current = orders.get(orderId);
+        if (current != null) {
+            return current;
+        }
+        if (loaded.isEmpty()) {
+            throw new OrderNotFoundException(orderId);
+        }
+        return rememberIfAbsent(loaded.get());
+    }
+
+    /** Caller holds {@code this}. */
+    private OrderStatus finish(ProviderOrder order, boolean approved) {
+        if (order.status() == OrderStatus.PENDING) {
+            OrderStatus next = approved ? OrderStatus.PAID : OrderStatus.FAILED;
+            orders.put(order.id(), withStatus(order, next));
+            return next;
+        }
+        return order.status();
+    }
+
+    /** Caller holds {@code this}. */
+    private ProviderRefund applyRefund(ProviderOrder order) {
+        if (order.status() != OrderStatus.REFUNDED) {
+            if (order.status() != OrderStatus.PAID) {
+                throw new PaymentGatewayException("The order is not paid: " + order.providerStatus());
+            }
+            orders.put(order.id(), withStatus(order, OrderStatus.REFUNDED));
+            refunds.merge(order.id(), 1, Integer::sum);
+        }
+        return new ProviderRefund(order.id());
+    }
+
+    private void replace(String orderId, UnaryOperator<ProviderOrder> change) {
+        synchronized (this) {
+            ProviderOrder existing = orders.get(orderId);
+            if (existing != null) {
+                orders.put(orderId, change.apply(existing));
+                return;
+            }
+        }
+        Optional<ProviderOrder> loaded = loadByOrderId(orderId);
+        synchronized (this) {
+            ProviderOrder current = requireOrRemember(orderId, loaded);
+            orders.put(current.id(), change.apply(current));
+        }
     }
 
     private void hook(Map<Operation, Runnable> hooks, Operation operation) {
@@ -208,15 +361,20 @@ public class FakeGateway implements PaymentGateway {
         return left > 0;
     }
 
-    private ProviderOrder required(String orderId) {
-        ProviderOrder order = orders.get(orderId);
-        if (order == null) {
-            throw new OrderNotFoundException(orderId);
-        }
-        return order;
+    private static ProviderOrder withStatus(ProviderOrder order, OrderStatus status) {
+        return new ProviderOrder(order.id(), status, status.name().toLowerCase(Locale.ROOT),
+                order.amountCents(), order.currency(), order.externalReference(), order.checkoutUrl());
     }
 
-    private void replace(String orderId, UnaryOperator<ProviderOrder> change) {
-        orders.put(orderId, change.apply(required(orderId)));
+    private static String checkoutUrl(String orderId, String bookingReference) {
+        return "/dev/checkout/" + orderId + "?reference="
+                + URLEncoder.encode(bookingReference, StandardCharsets.UTF_8);
+    }
+
+    private static CheckoutSession sessionOf(ProviderOrder order, CheckoutRequest request) {
+        String url = order.checkoutUrl() != null
+                ? order.checkoutUrl()
+                : checkoutUrl(order.id(), request.bookingReference());
+        return new CheckoutSession(order.id(), url);
     }
 }
