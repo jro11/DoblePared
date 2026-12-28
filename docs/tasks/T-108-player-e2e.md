@@ -24,6 +24,8 @@ You may create and edit only these paths:
 2. Rejected payment, hold that expires, two browsers fighting for a slot, going back from checkout without paying, and cancelling before paying.
 3. Fix the small mismatches between modules through the orchestrator, who assigns them to their owner.
 
+The owner decided on 2026-12-26 to finish the phase that day, so this task starts beside T-111. First what does not depend on it: point 1, the hold that expires, the two browsers, and AC-07-01 and AC-07-05. Then, on top of the branch of T-111: the rejected payment, going back from the checkout and cancelling before paying.
+
 ## Acceptance criteria
 
 Each one has a test with its id in the name.
