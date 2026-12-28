@@ -22,7 +22,18 @@ async function freeSlot(api) {
  * The booking is made through the API, because the screen to book does not exist yet.
  */
 export default async function payment({ page, api, shot, expect, lang }) {
-  const texts = { es: { pay: 'Pagar', reject: 'Rechazar' }, en: { pay: 'Pay', reject: 'Reject' } }[lang];
+  const texts = {
+    es: {
+      pay: 'Pagar',
+      reject: 'Simular tarjeta rechazada',
+      rejectedToast: 'No se completó el pago. El horario volvió a quedar libre.',
+    },
+    en: {
+      pay: 'Pay',
+      reject: 'Simulate declined card',
+      rejectedToast: 'Payment was not completed. The time slot is available again.',
+    },
+  }[lang];
 
   for (const [button, status] of [[texts.reject, 'EXPIRED'], [texts.pay, 'CONFIRMED']]) {
     const booking = await api('POST', '/clubs/club-demo/bookings', {
@@ -38,10 +49,24 @@ export default async function payment({ page, api, shot, expect, lang }) {
     expect((await current()).status).toBe('PENDING_PAYMENT');
 
     await page.goto(booking.checkoutUrl);
+    await page.evaluate(
+      ({ reference, manageToken }) => {
+        const key = 'doblepared.booking.manageTokens';
+        const existing = JSON.parse(localStorage.getItem(key) || '{}');
+        existing[reference] = { token: manageToken, expiresAt: Date.now() + 24 * 60 * 60 * 1000 };
+        localStorage.setItem(key, JSON.stringify(existing));
+      },
+      { reference: booking.reference, manageToken: booking.manageToken },
+    );
     await expect(page.getByRole('button', { name: button, exact: true })).toBeVisible();
     await shot(`checkout-${status.toLowerCase()}`);
     await page.getByRole('button', { name: button, exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/reserva/${booking.reference}/estado`));
+    if (status === 'EXPIRED') {
+      await expect(page).toHaveURL(/\/c\/club-demo\?dia=\d{4}-\d{2}-\d{2}&deporte=/);
+      await expect(page.getByText(texts.rejectedToast)).toBeVisible();
+    } else {
+      await expect(page).toHaveURL(new RegExp(`/reserva/${booking.reference}/estado`));
+    }
     await expect.poll(async () => (await current()).status).toBe(status);
   }
 }

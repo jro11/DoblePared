@@ -685,6 +685,26 @@ describe('BookingCheckoutPageComponent', () => {
     expect(primary.className).toContain('max-w-[27.5rem]');
     expect(rootEl().querySelector('.court-container')).not.toBeNull();
   });
+
+  it('AC-07-12: renders a Horarios/Schedule back link keeping dia and deporte and replaces Cambiar horario', async () => {
+    await openValidSlot();
+
+    const backLink = rootEl().querySelector('app-back-link a') as HTMLAnchorElement;
+    expect(backLink).not.toBeNull();
+    expect(backLink.textContent?.trim()).toBe('Horarios');
+    expect(backLink.getAttribute('href')).toBe('/c/club-demo?dia=2027-01-10&deporte=padel');
+    expect(text()).not.toContain('Cambiar horario');
+
+    const locale = TestBed.inject(LocaleService);
+    await locale.setLang('en', { persist: false, syncProfile: false });
+    await settle();
+    expect(backLink.textContent?.trim()).toBe('Schedule');
+    expect(text()).not.toContain('Change time slot');
+
+    backLink.click();
+    await settle();
+    expect(TestBed.inject(Router).url).toBe('/c/club-demo?dia=2027-01-10&deporte=padel');
+  });
 });
 
 describe('BookingCheckoutPageComponent cold-start i18n loading', () => {

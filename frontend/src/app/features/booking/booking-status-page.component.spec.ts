@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { Component, Injectable } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Title } from '@angular/platform-browser';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import {
   provideTransloco,
@@ -21,7 +21,9 @@ import errorsEs from '../../../../public/i18n/errors/es.json';
 import { provideApiConfiguration } from '../../api/api-configuration';
 import { Booking } from '../../api/models/booking';
 import { apiErrorInterceptor } from '../../core/http/api-error.interceptor';
+import { LocaleService } from '../../core/i18n/locale.service';
 import { SessionService } from '../../core/session/session.service';
+import { ToastService } from '../../core/ui/toast.service';
 import { BOOKING_ROUTES } from './booking.routes';
 import { BOOKING_CLOCK } from './booking-tokens';
 import { ManageTokenStore } from './manage-token-store.service';
@@ -314,25 +316,11 @@ describe('BookingStatusPageComponent', () => {
     expect(text()).not.toContain('Crear cuenta');
   });
 
-  it('renders EXPIRED without refund, EXPIRED with late-payment refund, and terminal statuses', async () => {
-    TestBed.inject(ManageTokenStore).save('K7M2QX9P', 'tok-exp');
-
-    // EXPIRED without refund
-    harness = await RouterTestingHarness.create('/reserva/K7M2QX9P/estado');
-    await flushMicrotasks();
-    httpMock
-      .expectOne('/api/v1/bookings/K7M2QX9P')
-      .flush(makeBooking({ status: 'EXPIRED', canCancel: false, refund: null }));
-    await flushMicrotasks();
-
-    expect(text()).toContain('La reserva venció');
-    expect(text()).toContain('Elegir otro horario');
-    expect(text()).toContain('Ver detalle de la reserva');
-    expect(text()).not.toContain('Ver o cancelar reserva');
-    expect(text()).not.toContain('Recibimos tu pago tarde');
+  it('renders EXPIRED with late-payment refund, CANCELLED, and other terminal statuses', async () => {
+    TestBed.inject(ManageTokenStore).save('K7M2QX9Q', 'tok-late');
 
     // EXPIRED with late-payment refund PENDING
-    await harness.navigateByUrl('/reserva/K7M2QX9Q/estado#tok-late');
+    harness = await RouterTestingHarness.create('/reserva/K7M2QX9Q/estado#tok-late');
     await flushMicrotasks();
     httpMock.expectOne('/api/v1/bookings/K7M2QX9Q').flush(
       makeBooking({
@@ -344,12 +332,25 @@ describe('BookingStatusPageComponent', () => {
     );
     await flushMicrotasks();
 
+    expect(text()).toContain('La reserva venció');
     expect(text()).toContain('Recibimos tu pago tarde');
     expect(text()).toContain('9.600');
     expect(text()).toContain('en camino de vuelta');
+    expect(text()).toContain('Elegir otro horario');
+    expect(text()).toContain('Ver detalle de la reserva');
+    expect(text()).not.toContain('Ver o cancelar reserva');
 
-    // CANCELLED / COMPLETED / NO_SHOW fallback status view
-    for (const status of ['CANCELLED', 'COMPLETED', 'NO_SHOW'] as const) {
+    // CANCELLED
+    await harness.navigateByUrl('/reserva/REFCANC1/estado#tok');
+    await flushMicrotasks();
+    httpMock
+      .expectOne('/api/v1/bookings/REFCANC1')
+      .flush(makeBooking({ reference: 'REFCANC1', status: 'CANCELLED', canCancel: false }));
+    await flushMicrotasks();
+    expect(text()).toContain('Reserva cancelada');
+
+    // COMPLETED / NO_SHOW fallback status view
+    for (const status of ['COMPLETED', 'NO_SHOW'] as const) {
       await harness.navigateByUrl(`/reserva/REF${status.slice(0, 4)}/estado#tok`);
       await flushMicrotasks();
       httpMock
@@ -460,6 +461,10 @@ describe('BookingStatusPageComponent', () => {
           status,
           holdExpiresAt: status === 'PENDING_PAYMENT' ? new Date(nowMs + 5 * 60 * 1000).toISOString() : null,
           canCancel: status === 'CONFIRMED',
+          refund:
+            status === 'EXPIRED'
+              ? { amountCents: 960_000, status: 'PENDING', completedAt: null }
+              : null,
         }),
       );
       await flushMicrotasks();
@@ -514,6 +519,195 @@ describe('BookingStatusPageComponent', () => {
       el.getAttribute('data-booking-area'),
     );
     expect(slowAreas).toEqual(['primary', 'summary']);
+  });
+
+  it('AC-07-12: post-payment status page does not render a back link', async () => {
+    TestBed.inject(ManageTokenStore).save('K7M2QX9P', 'tok-noback');
+    harness = await RouterTestingHarness.create('/reserva/K7M2QX9P/estado');
+    await flushMicrotasks();
+    httpMock.expectOne('/api/v1/bookings/K7M2QX9P').flush(makeBooking({ status: 'CONFIRMED' }));
+    await flushMicrotasks();
+
+    expect(rootEl().querySelector('app-back-link')).toBeNull();
+  });
+
+  it('AC-07-13: redirects straight to club schedule of that day and sport with replaceUrl and message on EXPIRED without refund', async () => {
+    TestBed.inject(ManageTokenStore).save('REJ00001', 'tok-rej');
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigate');
+
+    harness = await RouterTestingHarness.create('/reserva/REJ00001/estado');
+    await flushMicrotasks();
+    httpMock.expectOne('/api/v1/bookings/REJ00001').flush(
+      makeBooking({
+        reference: 'REJ00001',
+        status: 'EXPIRED',
+        canCancel: false,
+        refund: null,
+        court: {
+          id: '7b0e6c1e-6f0a-4c56-9a51-0d8f5a1c00c3',
+          name: 'Fútbol 5',
+          sport: 'FOOTBALL_5',
+          indoor: false,
+          slotMinutes: 60,
+        },
+        // 2027-01-11T00:30:00Z is 2027-01-10 21:30 in America/Argentina/Cordoba
+        startsAt: '2027-01-11T00:30:00Z',
+        endsAt: '2027-01-11T01:30:00Z',
+      }),
+    );
+    await flushMicrotasks();
+    await harness.fixture.whenStable();
+
+    expect(navSpy).toHaveBeenCalledWith(['/c', 'club-demo'], {
+      queryParams: { dia: '2027-01-10', deporte: 'futbol5' },
+      replaceUrl: true,
+    });
+    expect(router.url).toBe('/c/club-demo?dia=2027-01-10&deporte=futbol5');
+    expect(
+      TestBed.inject(ToastService)
+        .toasts()
+        .some((t) => t.message === 'No se completó el pago. El horario volvió a quedar libre.'),
+    ).toBe(true);
+  });
+
+  it('AC-07-14: waiting screen offers Cancelar y elegir otro horario, sends unpaidOnly=true, and replaces URL to schedule of that day and sport', async () => {
+    TestBed.inject(ManageTokenStore).save('WAIT0001', 'tok-wait');
+    const router = TestBed.inject(Router);
+    const navSpy = vi.spyOn(router, 'navigate');
+
+    harness = await RouterTestingHarness.create('/reserva/WAIT0001/estado');
+    await flushMicrotasks();
+    httpMock.expectOne('/api/v1/bookings/WAIT0001').flush(
+      makeBooking({
+        reference: 'WAIT0001',
+        status: 'PENDING_PAYMENT',
+        holdExpiresAt: new Date(nowMs + 5 * 60 * 1000).toISOString(),
+        canCancel: true,
+      }),
+    );
+    await flushMicrotasks();
+
+    expect(text()).toContain('Si ya pagaste, te devolvemos la seña completa.');
+    const cancelBtn = Array.from(rootEl().querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Cancelar y elegir otro horario',
+    ) as HTMLButtonElement;
+    expect(cancelBtn).toBeTruthy();
+
+    cancelBtn.click();
+    await flushMicrotasks();
+
+    const cancelReq = httpMock.expectOne('/api/v1/bookings/WAIT0001/cancel?unpaidOnly=true');
+    expect(cancelReq.request.method).toBe('POST');
+    expect(cancelReq.request.headers.get('X-Manage-Token')).toBe('tok-wait');
+    cancelReq.flush(
+      makeBooking({
+        reference: 'WAIT0001',
+        status: 'CANCELLED',
+        canCancel: false,
+        cancelledBy: 'CUSTOMER',
+        refund: null,
+      }),
+    );
+    await flushMicrotasks();
+    await harness.fixture.whenStable();
+
+    expect(navSpy).toHaveBeenCalledWith(['/c', 'club-demo'], {
+      queryParams: { dia: '2027-01-10', deporte: 'padel' },
+      replaceUrl: true,
+    });
+    expect(router.url).toBe('/c/club-demo?dia=2027-01-10&deporte=padel');
+  });
+
+  it('AC-07-14: if payment was approved before cancelling on waiting screen (409), shows confirmation', async () => {
+    TestBed.inject(ManageTokenStore).save('RACE0001', 'tok-race');
+
+    harness = await RouterTestingHarness.create('/reserva/RACE0001/estado');
+    await flushMicrotasks();
+    httpMock.expectOne('/api/v1/bookings/RACE0001').flush(
+      makeBooking({
+        reference: 'RACE0001',
+        status: 'PENDING_PAYMENT',
+        holdExpiresAt: new Date(nowMs + 5 * 60 * 1000).toISOString(),
+        canCancel: true,
+      }),
+    );
+    await flushMicrotasks();
+
+    const cancelBtn = Array.from(rootEl().querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Cancelar y elegir otro horario',
+    ) as HTMLButtonElement;
+    cancelBtn.click();
+    await flushMicrotasks();
+
+    httpMock
+      .expectOne('/api/v1/bookings/RACE0001/cancel?unpaidOnly=true')
+      .flush(
+        { code: 'CANCELLATION_NOT_ALLOWED', status: 409, type: 'about:blank', title: 'Conflict' },
+        { status: 409, statusText: 'Conflict' },
+      );
+    await flushMicrotasks();
+
+    httpMock
+      .expectOne('/api/v1/bookings/RACE0001')
+      .flush(makeBooking({ reference: 'RACE0001', status: 'CONFIRMED', canCancel: true }));
+    await flushMicrotasks();
+
+    expect(text()).toContain('Reserva confirmada');
+  });
+
+  it('AC-07-15: EXPIRED with late payment and CANCELLED on /estado hide balance at club while keeping price, deposit, and dia/deporte link', async () => {
+    TestBed.inject(ManageTokenStore).save('LATEEXP1', 'tok-le');
+    harness = await RouterTestingHarness.create('/reserva/LATEEXP1/estado');
+    await flushMicrotasks();
+    httpMock.expectOne('/api/v1/bookings/LATEEXP1').flush(
+      makeBooking({
+        reference: 'LATEEXP1',
+        status: 'EXPIRED',
+        canCancel: false,
+        refund: { amountCents: 960_000, status: 'PENDING', completedAt: null },
+      }),
+    );
+    await flushMicrotasks();
+
+    expect(text()).not.toContain('Saldo en el club');
+    expect(text()).not.toContain('22.400');
+    expect(text()).toContain('32.000');
+    expect(text()).toContain('9.600');
+    const pickAnotherExp = Array.from(rootEl().querySelectorAll('a')).find(
+      (a) => a.textContent?.trim() === 'Elegir otro horario',
+    ) as HTMLAnchorElement;
+    expect(pickAnotherExp.getAttribute('href')).toBe('/c/club-demo?dia=2027-01-10&deporte=padel');
+
+    TestBed.inject(ManageTokenStore).save('LATECAN1', 'tok-lc');
+    await harness.navigateByUrl('/reserva/LATECAN1/estado');
+    await flushMicrotasks();
+    httpMock.expectOne('/api/v1/bookings/LATECAN1').flush(
+      makeBooking({
+        reference: 'LATECAN1',
+        status: 'CANCELLED',
+        canCancel: false,
+        cancelledBy: 'CUSTOMER',
+        refund: { amountCents: 960_000, status: 'PENDING', completedAt: null },
+      }),
+    );
+    await flushMicrotasks();
+
+    expect(text()).toContain('en camino de vuelta');
+    expect(text()).not.toContain('Saldo en el club');
+    expect(text()).not.toContain('22.400');
+    expect(text()).toContain('32.000');
+    expect(text()).toContain('9.600');
+    const pickAnotherCan = Array.from(rootEl().querySelectorAll('a')).find(
+      (a) => a.textContent?.trim() === 'Elegir otro horario',
+    ) as HTMLAnchorElement;
+    expect(pickAnotherCan.getAttribute('href')).toBe('/c/club-demo?dia=2027-01-10&deporte=padel');
+
+    const locale = TestBed.inject(LocaleService);
+    await locale.setLang('en', { persist: false, syncProfile: false });
+    await flushMicrotasks();
+    expect(text()).not.toContain('Balance at the club');
+    expect(text()).not.toContain('22.400');
   });
 });
 

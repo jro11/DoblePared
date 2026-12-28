@@ -489,4 +489,69 @@ describe('BookingDetailPageComponent', () => {
       expect(readyAreas, `ready areas for ${ref}`).toEqual(['primary', 'summary']);
     }
   });
+
+  it('AC-07-12: renders a single back link with the club name to its page when opened from a direct link', async () => {
+    harness = await RouterTestingHarness.create('/reserva/K7M2QX9P#direct-link-tok');
+    await settle();
+    httpMock.expectOne('/api/v1/bookings/K7M2QX9P').flush(makeBooking());
+    await settle();
+
+    const backLink = rootEl().querySelector('app-back-link a') as HTMLAnchorElement;
+    expect(backLink).not.toBeNull();
+    expect(backLink.textContent?.trim()).toBe('Club Demo');
+    expect(backLink.getAttribute('href')).toBe('/c/club-demo');
+
+    const clubLinks = Array.from(rootEl().querySelectorAll('a')).filter(
+      (a) => a.textContent?.trim() === 'Club Demo',
+    );
+    expect(clubLinks).toHaveLength(1);
+  });
+
+  it('AC-07-15: hides balance at club on CANCELLED booking while keeping total price and deposit', async () => {
+    TestBed.inject(ManageTokenStore).save('CANC0001', 'tok-canc');
+    harness = await RouterTestingHarness.create('/reserva/CANC0001');
+    await settle();
+    httpMock.expectOne('/api/v1/bookings/CANC0001').flush(
+      makeBooking({
+        reference: 'CANC0001',
+        status: 'CANCELLED',
+        canCancel: false,
+        cancelledBy: 'CUSTOMER',
+        refund: { amountCents: 960_000, status: 'PENDING', completedAt: null },
+      }),
+    );
+    await settle();
+
+    expect(text()).not.toContain('Saldo en el club');
+    expect(text()).not.toContain('22.400');
+    expect(text()).toContain('32.000');
+    expect(text()).toContain('9.600');
+
+    const locale = TestBed.inject(LocaleService);
+    await locale.setLang('en', { persist: false, syncProfile: false });
+    await settle();
+    expect(text()).not.toContain('Balance at the club');
+    expect(text()).not.toContain('22.400');
+    expect(text()).toContain('32.000');
+  });
+
+  it('AC-07-15: hides balance at club on EXPIRED booking while keeping total price and deposit', async () => {
+    TestBed.inject(ManageTokenStore).save('EXP00001', 'tok-exp');
+    harness = await RouterTestingHarness.create('/reserva/EXP00001');
+    await settle();
+    httpMock.expectOne('/api/v1/bookings/EXP00001').flush(
+      makeBooking({
+        reference: 'EXP00001',
+        status: 'EXPIRED',
+        canCancel: false,
+        refund: null,
+      }),
+    );
+    await settle();
+
+    expect(text()).not.toContain('Saldo en el club');
+    expect(text()).not.toContain('22.400');
+    expect(text()).toContain('32.000');
+    expect(text()).toContain('9.600');
+  });
 });

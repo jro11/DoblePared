@@ -18,6 +18,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -142,6 +143,77 @@ class BookingWithPaymentsTest extends IntegrationTest {
         assertThat(fetched.status()).isEqualTo(200);
         assertThat(fetched.<String>read("$.refund.status")).isEqualTo("FAILED");
         assertThat(fetched.<Object>read("$.refund.completedAt")).isNull();
+    }
+
+    @Test
+    void ac_03_19_latePaymentAfterCancellingUnpaidBookingRefundsInFullAndStaysCancelled() {
+        BookingScenario.Answer created = send(bookingRequest(UUID.randomUUID(),
+                body(court, tomorrowAt("18:00"), "Ana Pérez", "ana@example.com")));
+        assertThat(created.status()).isEqualTo(201);
+        String reference = created.read("$.reference");
+        String token = created.read("$.manageToken");
+        String order = jdbc.sql("SELECT provider_order_id FROM payment").query(String.class).single();
+
+        BookingScenario.Answer cancelled = send(withCsrf(post("/api/v1/bookings/{reference}/cancel", reference))
+                .queryParam("unpaidOnly", "true")
+                .header("X-Manage-Token", token));
+        assertThat(cancelled.status()).isEqualTo(200);
+        assertThat(cancelled.<String>read("$.status")).isEqualTo("CANCELLED");
+        assertThat(count("refund")).isZero();
+
+        // Money arrives afterwards: refunded in full, booking stays CANCELLED.
+        checkoutPage.resolve(order, true);
+        assertThat(column("booking", "status")).isEqualTo("CANCELLED");
+        assertThat(count("refund")).isOne();
+        assertThat(column("refund", "status")).isEqualTo("PENDING");
+        assertThat(column("refund", "reason")).isEqualTo("CUSTOMER_CANCELLED");
+        assertThat(jdbc.sql("SELECT amount_cents FROM refund").query(Long.class).single())
+                .isEqualTo(BookingScenario.DEPOSIT);
+
+        sendRefunds();
+        assertThat(column("payment", "status")).isEqualTo("REFUNDED");
+        assertThat(column("refund", "status")).isEqualTo("SUCCEEDED");
+        assertThat(provider.timesRefunded(order)).isOne();
+    }
+
+    @RepeatedTest(20)
+    void ac_03_20_parallelUnpaidOnlyCancelAndApprovalNeverLeavesMoneyWithoutBookingOrRefund() {
+        BookingScenario.Answer created = send(bookingRequest(UUID.randomUUID(),
+                body(court, tomorrowAt("18:00"), "Ana Pérez", "ana@example.com")));
+        assertThat(created.status()).isEqualTo(201);
+        String reference = created.read("$.reference");
+        String token = created.read("$.manageToken");
+        String order = jdbc.sql("SELECT provider_order_id FROM payment").query(String.class).single();
+
+        List<BookingScenario.Answer> answers = BookingScenario.inParallel(2, i -> {
+            if (i == 0) {
+                checkoutPage.resolve(order, true);
+                return new BookingScenario.Answer(204, "");
+            }
+            return send(withCsrf(post("/api/v1/bookings/{reference}/cancel", reference))
+                    .queryParam("unpaidOnly", "true")
+                    .header("X-Manage-Token", token));
+        });
+
+        BookingScenario.Answer cancelAnswer = answers.get(1);
+        if (cancelAnswer.status() == 200) {
+            assertThat(column("booking", "status")).isEqualTo("CANCELLED");
+            assertThat(count("refund")).isOne();
+            assertThat(column("refund", "reason")).isEqualTo("CUSTOMER_CANCELLED");
+            assertThat(jdbc.sql("SELECT amount_cents FROM refund").query(Long.class).single())
+                    .isEqualTo(BookingScenario.DEPOSIT);
+            sendRefunds();
+            assertThat(column("payment", "status")).isEqualTo("REFUNDED");
+            assertThat(column("refund", "status")).isEqualTo("SUCCEEDED");
+            assertThat(provider.timesRefunded(order)).isOne();
+        } else {
+            assertThat(cancelAnswer.status()).isEqualTo(409);
+            assertThat(cancelAnswer.code()).isEqualTo("CANCELLATION_NOT_ALLOWED");
+            assertThat(column("booking", "status")).isEqualTo("CONFIRMED");
+            assertThat(column("payment", "status")).isEqualTo("PAID");
+            assertThat(count("refund")).isZero();
+            assertThat(provider.timesRefunded(order)).isZero();
+        }
     }
 
     /** The job of the payment module, which is not public. */

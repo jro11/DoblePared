@@ -221,6 +221,12 @@ abstract class BookingScenario extends IntegrationTest {
                 .header("X-Manage-Token", held.token()));
     }
 
+    Answer cancel(Held held, boolean unpaidOnly) {
+        return send(withCsrf(post("/api/v1/bookings/{reference}/cancel", held.reference()))
+                .queryParam("unpaidOnly", String.valueOf(unpaidOnly))
+                .header("X-Manage-Token", held.token()));
+    }
+
     /** As the payment module does it: the payment and the booking change in one transaction. */
     void approve(UUID bookingId) {
         inTransaction(() -> {

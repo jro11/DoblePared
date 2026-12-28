@@ -1,3 +1,4 @@
+import { Booking } from '../../api/models/booking';
 import { Court } from '../../api/models/court';
 import { DayAvailability } from '../../api/models/day-availability';
 import { Slot } from '../../api/models/slot';
@@ -15,6 +16,44 @@ const SPORT_TO_PARAM: Record<Sport, string> = {
 
 export function sportToQueryParam(sport: Sport): string {
   return SPORT_TO_PARAM[sport];
+}
+
+/**
+ * Extracts the club's local `YYYY-MM-DD` date for a UTC instant, independent of the browser timezone.
+ */
+export function localDateInTimeZone(isoInstant: string, timeZone: string): string {
+  const date = new Date(isoInstant);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  let year = '';
+  let month = '';
+  let day = '';
+  for (const part of parts) {
+    if (part.type === 'year') {
+      year = part.value;
+    } else if (part.type === 'month') {
+      month = part.value;
+    } else if (part.type === 'day') {
+      day = part.value;
+    }
+  }
+  return year && month && day ? `${year}-${month}-${day}` : '';
+}
+
+/**
+ * Query parameters (`dia` and `deporte`) to return from a booking screen to the club's schedule.
+ */
+export function bookingScheduleQueryParams(booking: Booking): Record<string, string> {
+  const dia = localDateInTimeZone(booking.startsAt, booking.club.timezone);
+  const deporte = sportToQueryParam(booking.court.sport);
+  return dia ? { dia, deporte } : { deporte };
 }
 
 export function isValidLocalDate(value: string | null | undefined): value is string {

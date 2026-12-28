@@ -1,8 +1,9 @@
-import { NgTemplateOutlet } from '@angular/common';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
   ElementRef,
   inject,
   signal,
@@ -122,6 +123,14 @@ import { PlayerLayoutService } from './player-layout.service';
                 </button>
               </div>
             </div>
+
+            @if (layout.splitBackLinkInHero()) {
+              @if (layout.splitBackLink(); as backLinkTemplate) {
+                <div data-testid="split-hero-back-link" class="w-fit max-w-full min-w-0 pt-4">
+                  <ng-container [ngTemplateOutlet]="backLinkTemplate" />
+                </div>
+              }
+            }
           </header>
 
           <div class="col-start-1 row-span-2 row-start-1 min-w-0">
@@ -323,11 +332,31 @@ import { PlayerLayoutService } from './player-layout.service';
   `,
 })
 export class PlayerLayoutComponent {
+  private readonly document = inject(DOCUMENT);
+  private readonly destroyRef = inject(DestroyRef);
   protected readonly session = inject(SessionService);
   protected readonly layout = inject(PlayerLayoutService);
   protected readonly mobileMenuOpen = signal(false);
 
   private readonly mainContent = viewChild<ElementRef<HTMLElement>>('mainContent');
+
+  constructor() {
+    const view = this.document.defaultView;
+    if (view && typeof view.matchMedia === 'function') {
+      const mql = view.matchMedia('(min-width: 700px)');
+      this.layout.setNarrowSplitViewport(!mql.matches);
+      const onChange = (event: MediaQueryListEvent) => {
+        this.layout.setNarrowSplitViewport(!event.matches);
+      };
+      mql.addEventListener('change', onChange);
+      this.destroyRef.onDestroy(() => {
+        mql.removeEventListener('change', onChange);
+        this.layout.setNarrowSplitViewport(false);
+      });
+    } else {
+      this.layout.setNarrowSplitViewport(false);
+    }
+  }
 
   protected readonly isSplit = computed(() => this.layout.splitHero() !== null);
   protected readonly isCourtHeader = computed(() => this.layout.headerTone() === 'court');

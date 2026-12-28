@@ -325,6 +325,32 @@ describe('ClubPageComponent', () => {
     );
   });
 
+  it('AC-07-12: renders a back link to /clubes labeled Clubes/Clubs even when opened from a direct link', async () => {
+    await setup();
+    await router.navigateByUrl('/c/club-demo');
+    fixture.detectChanges();
+    httpMock.expectOne('/api/v1/clubs/club-demo').flush(SAMPLE_CLUB);
+    await settle(fixture);
+    httpMock
+      .expectOne('/api/v1/clubs/club-demo/availability?date=2027-01-10')
+      .flush(sampleAvailability('2027-01-10'));
+    await settle(fixture);
+
+    const backLink = fixture.nativeElement.querySelector('app-back-link a') as HTMLAnchorElement;
+    expect(backLink).not.toBeNull();
+    expect(backLink.textContent?.trim()).toBe('Clubes');
+    expect(backLink.getAttribute('href')).toBe('/clubes');
+
+    const locale = TestBed.inject(LocaleService);
+    await locale.setLang('en', { persist: false, syncProfile: false });
+    await settle(fixture);
+    expect(backLink.textContent?.trim()).toBe('Clubs');
+
+    backLink.click();
+    await settle(fixture);
+    expect(router.url).toBe('/clubes');
+  });
+
   it('AC-07-03: renders Cordoba hours and today date even when the browser clock/timezone is Europe/Madrid', async () => {
     // 2027-01-11T00:30:00Z is 2027-01-10 21:30 in Cordoba, but 2027-01-11 01:30 in Madrid.
     await setup(new Date('2027-01-11T00:30:00Z'));

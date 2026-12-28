@@ -39,8 +39,9 @@ Each journey runs four times: 390 and 1280 px, in Spanish and in English, with t
 | Journey | What it covers | Run it if you touch |
 |---|---|---|
 | `clubs` | `/clubes` with the sample data, filter by sport, change of language, way to the page of the club | Clubs, layout, shared components, translations |
-| `payment` | A real booking made through the API, the simulated checkout, paying (confirmed) and rejecting (expired) | Booking, payments, `/dev/checkout` |
+| `payment` | A real booking made through the API, the simulated checkout, paying (confirmed) and rejecting (redirect to schedule) | Booking, payments, `/dev/checkout` |
 | `booking` | Full booking flow from `/clubes` and `/c/club-demo` through `/reservar`, simulated payment, `/reserva/:ref/estado` confirmation, `/reserva/:ref` detail, and cancellation | Booking screens, checkout, status, detail, cancellation |
+| `payment-exits` | Back-link arrows across club, `/reservar`, `/ingresar`, and `/reserva/:ref`, plus all three payment exits (declined card, cancelled in simulator, cancelled while waiting) and hiding club balance on cancelled bookings | Back links, unpaid cancellation, `/dev/checkout`, `/reserva/:ref/estado`, `/reserva/:ref` |
 
 Not covered, because it does not exist yet on `develop`: the account screens, the home page, the panel of the club and the emails.
 

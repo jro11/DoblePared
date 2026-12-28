@@ -8,8 +8,9 @@ import java.util.Set;
 final class BookingStatuses {
 
     private static final Map<BookingStatus, Set<BookingStatus>> ALLOWED = Map.of(
-            // Paid, or the hold was given up: it ran out, the payment failed or there was no checkout.
-            BookingStatus.PENDING_PAYMENT, Set.of(BookingStatus.CONFIRMED, BookingStatus.EXPIRED),
+            // Paid, cancelled before paying, or the hold was given up (ran out, failed, or no checkout).
+            BookingStatus.PENDING_PAYMENT, Set.of(BookingStatus.CONFIRMED, BookingStatus.EXPIRED,
+                    BookingStatus.CANCELLED),
             // A late payment for a slot that is still free.
             BookingStatus.EXPIRED, Set.of(BookingStatus.CONFIRMED),
             BookingStatus.CONFIRMED,

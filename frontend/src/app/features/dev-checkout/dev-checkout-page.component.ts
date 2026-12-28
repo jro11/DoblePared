@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { Api } from '../../api/api';
+import { cancelBooking } from '../../api/fn/bookings/cancel-booking';
 import { resolveFakePayment } from '../../api/fn/dev/resolve-fake-payment';
 import { isApiError } from '../../core/http/api-error';
 import {
@@ -10,8 +11,11 @@ import {
   ErrorStateComponent,
   StatusTagComponent,
 } from '../../shared/ui';
+import { bookingScheduleQueryParams } from '../booking/booking-params.util';
+import { ManageTokenStore } from '../booking/manage-token-store.service';
 
 type Outcome = 'approve' | 'reject';
+type PendingAction = Outcome | 'cancel';
 type ViewState = 'ready' | 'approved' | 'rejected' | 'notFound' | 'conflict' | 'error';
 
 /** The checkout of the fake payment provider: it stands where Mercado Pago would. */
@@ -55,6 +59,21 @@ type ViewState = 'ready' | 'approved' | 'rejected' | 'notFound' | 'conflict' | '
               >
                 {{ 'dev-checkout.reject' | transloco }}
               </app-button>
+              @if (canCancelBooking) {
+                <app-button
+                  variant="quiet"
+                  [fullWidth]="true"
+                  [busy]="pending() === 'cancel'"
+                  [disabled]="pending() !== null"
+                  (click)="cancelAndLeave()"
+                >
+                  {{
+                    (pending() === 'cancel'
+                      ? 'dev-checkout.cancelling'
+                      : 'dev-checkout.cancelAndChooseAnother') | transloco
+                  }}
+                </app-button>
+              }
             </div>
           }
 
@@ -99,29 +118,31 @@ type ViewState = 'ready' | 'approved' | 'rejected' | 'notFound' | 'conflict' | '
 export class DevCheckoutPageComponent {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
+  private readonly tokenStore = inject(ManageTokenStore);
 
   private readonly route = inject(ActivatedRoute).snapshot;
   protected readonly orderId = this.route.paramMap.get('orderId') ?? '';
   /** The booking to go back to, as the return URL of a real checkout. */
   private readonly reference = this.route.queryParamMap.get('reference');
+  protected readonly canCancelBooking = Boolean(this.reference);
 
   protected readonly state = signal<ViewState>('ready');
-  protected readonly pending = signal<Outcome | null>(null);
+  protected readonly pending = signal<PendingAction | null>(null);
   protected readonly errorMessageKey = signal('dev-checkout.errorDescription');
 
-  private lastOutcome: Outcome = 'approve';
+  private lastAction: PendingAction = 'approve';
 
   protected async resolve(outcome: Outcome): Promise<void> {
     if (this.pending() !== null) {
       return;
     }
-    this.lastOutcome = outcome;
+    this.lastAction = outcome;
     this.pending.set(outcome);
 
     try {
       await this.api.invoke(resolveFakePayment, { orderId: this.orderId, outcome });
       if (this.reference) {
-        await this.router.navigate(['/reserva', this.reference, 'estado']);
+        await this.router.navigate(['/reserva', this.reference, 'estado'], { replaceUrl: true });
       }
       this.state.set(outcome === 'approve' ? 'approved' : 'rejected');
     } catch (error: unknown) {
@@ -142,8 +163,50 @@ export class DevCheckoutPageComponent {
     }
   }
 
+  protected async cancelAndLeave(): Promise<void> {
+    if (this.pending() !== null || !this.reference) {
+      return;
+    }
+    this.lastAction = 'cancel';
+    this.pending.set('cancel');
+
+    const manageToken = this.tokenStore.get(this.reference);
+    try {
+      const cancelled = await this.api.invoke(cancelBooking, {
+        reference: this.reference,
+        unpaidOnly: true,
+        ...(manageToken ? { 'X-Manage-Token': manageToken } : {}),
+      });
+      await this.router.navigate(['/c', cancelled.club.slug], {
+        queryParams: bookingScheduleQueryParams(cancelled),
+        replaceUrl: true,
+      });
+    } catch (error: unknown) {
+      if (isApiError(error) && error.code === 'CANCELLATION_NOT_ALLOWED') {
+        await this.router.navigate(['/reserva', this.reference, 'estado'], { replaceUrl: true });
+        return;
+      }
+      if (isApiError(error) && error.code === 'NOT_FOUND') {
+        this.state.set('notFound');
+        return;
+      }
+      this.errorMessageKey.set(
+        isApiError(error) && error.code === 'NETWORK_ERROR'
+          ? 'errors.network'
+          : 'dev-checkout.cancelErrorDescription',
+      );
+      this.state.set('error');
+    } finally {
+      this.pending.set(null);
+    }
+  }
+
   protected retry(): void {
     this.state.set('ready');
-    void this.resolve(this.lastOutcome);
+    if (this.lastAction === 'cancel') {
+      void this.cancelAndLeave();
+      return;
+    }
+    void this.resolve(this.lastAction);
   }
 }

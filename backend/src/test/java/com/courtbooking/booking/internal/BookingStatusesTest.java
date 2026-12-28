@@ -21,6 +21,7 @@ class BookingStatusesTest {
     private static final Set<String> ALLOWED = Set.of(
             change(PENDING_PAYMENT, CONFIRMED),
             change(PENDING_PAYMENT, EXPIRED),
+            change(PENDING_PAYMENT, CANCELLED),
             change(EXPIRED, CONFIRMED),
             change(CONFIRMED, CANCELLED),
             change(CONFIRMED, COMPLETED),
