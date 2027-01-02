@@ -1,8 +1,75 @@
+import { InjectionToken } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
 import { combineLatest, map, Observable } from 'rxjs';
 import { BookingPolicy } from '../../../api/models/booking-policy';
 import { ApiErrorCode, isApiError } from '../../../core/http/api-error';
+
+export const ADMIN_SETTINGS_CLOCK = new InjectionToken<() => Date>('ADMIN_SETTINGS_CLOCK', {
+  providedIn: 'root',
+  factory: () => () => new Date(),
+});
+
+const WEEKDAY_MAP: Readonly<Record<string, number>> = {
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+  Sun: 7,
+};
+
+/** Returns ISO weekday (1 = Monday .. 7 = Sunday) in the club's time zone, never the browser's. */
+export function isoWeekdayInTimeZone(date: Date, timeZone: string): number {
+  const shortName = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    weekday: 'short',
+  }).format(date);
+  return WEEKDAY_MAP[shortName] ?? 1;
+}
+
+/** Returns YYYY-MM-DD in the club's time zone, never the browser's. */
+export function isoDateInTimeZone(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const year = parts.find((p) => p.type === 'year')?.value ?? '2027';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
+}
+
+/** Moves focus to the first invalid control inside a form container after validation renders. */
+export function focusFirstInvalidControl(
+  root: HTMLElement | null | undefined,
+  fallbackSelector?: string,
+): void {
+  if (!root) {
+    return;
+  }
+  const tryFocus = (useFallback: boolean): boolean => {
+    const target =
+      root.querySelector<HTMLElement>('[aria-invalid="true"], [data-invalid-control="true"]') ??
+      (useFallback && fallbackSelector ? root.querySelector<HTMLElement>(fallbackSelector) : null);
+    if (target) {
+      target.focus();
+      target.scrollIntoView?.({ block: 'center' });
+      return true;
+    }
+    return false;
+  };
+  queueMicrotask(() => {
+    if (!tryFocus(true)) {
+      setTimeout(() => {
+        tryFocus(true);
+      }, 0);
+    }
+  });
+}
 
 export interface SettingsServerError {
   readonly code: ApiErrorCode;
