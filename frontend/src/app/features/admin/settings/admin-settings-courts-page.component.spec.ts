@@ -1,0 +1,279 @@
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Injectable } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import {
+  provideTransloco,
+  provideTranslocoScope,
+  Translation,
+  TranslocoLoader,
+  TranslocoService,
+} from '@jsverse/transloco';
+import { firstValueFrom, Observable, of } from 'rxjs';
+import adminSettingsEn from '../../../../../public/i18n/admin-settings/en.json';
+import adminSettingsEs from '../../../../../public/i18n/admin-settings/es.json';
+import commonEn from '../../../../../public/i18n/common/en.json';
+import commonEs from '../../../../../public/i18n/common/es.json';
+import errorsEn from '../../../../../public/i18n/errors/en.json';
+import errorsEs from '../../../../../public/i18n/errors/es.json';
+import { provideApiConfiguration } from '../../../api/api-configuration';
+import { AdminCourt } from '../../../api/models/admin-court';
+import { ClubDetail } from '../../../api/models/club-detail';
+import { apiErrorInterceptor } from '../../../core/http/api-error.interceptor';
+import { SessionService } from '../../../core/session/session.service';
+import { AdminSettingsCourtsPageComponent } from './admin-settings-courts-page.component';
+import { ADMIN_SETTINGS_CLOCK } from './admin-settings.utils';
+
+const CLUB_ID = '7b0e6c1e-6f0a-4c56-9a51-0d8f5a1c0001';
+
+const TRANSLATIONS: Record<string, Translation> = {
+  es: commonEs as unknown as Translation,
+  en: commonEn as unknown as Translation,
+  'admin-settings/es': adminSettingsEs as unknown as Translation,
+  'admin-settings/en': adminSettingsEn as unknown as Translation,
+  'errors/es': errorsEs as unknown as Translation,
+  'errors/en': errorsEn as unknown as Translation,
+};
+
+@Injectable()
+class CourtsI18nLoader implements TranslocoLoader {
+  getTranslation(path: string): Observable<Translation> {
+    return of(TRANSLATIONS[path] ?? {});
+  }
+}
+
+const SAMPLE_CLUB: ClubDetail = {
+  id: CLUB_ID,
+  slug: 'club-demo',
+  name: 'Club Demo',
+  description: null,
+  address: 'Av. 24 de Septiembre 1500',
+  city: 'Córdoba',
+  phone: null,
+  timezone: 'America/Argentina/Cordoba',
+  currency: 'ARS',
+  courts: [],
+  openingHours: [],
+  policy: {
+    depositPercent: 30,
+    holdMinutes: 10,
+    cancellationDeadlineHours: 24,
+    guestBookingWindowDays: 7,
+    memberBookingWindowDays: 14,
+    loyaltyEnabled: false,
+    loyaltyMinCompleted: 5,
+    loyaltyDepositPercent: 15,
+  },
+};
+
+const SAMPLE_COURTS: AdminCourt[] = [
+  {
+    id: 'court-1',
+    name: 'Cancha 1',
+    sport: 'PADEL',
+    indoor: true,
+    slotMinutes: 90,
+    active: true,
+    displayOrder: 0,
+  },
+  {
+    id: 'court-2',
+    name: 'Cancha 2',
+    sport: 'TENNIS',
+    indoor: false,
+    slotMinutes: 60,
+    active: false,
+    displayOrder: 1,
+  },
+];
+
+async function settle(fixture: ComponentFixture<unknown>): Promise<void> {
+  await Promise.resolve();
+  await new Promise((r) => setTimeout(r, 0));
+  await fixture.whenStable();
+  fixture.detectChanges();
+}
+
+async function setup(role: 'OWNER' | 'STAFF' = 'OWNER'): Promise<{
+  fixture: ComponentFixture<AdminSettingsCourtsPageComponent>;
+  httpMock: HttpTestingController;
+}> {
+  const paramMap = convertToParamMap({ clubId: CLUB_ID });
+  const fakeRoute = {
+    paramMap: of(paramMap),
+    snapshot: { paramMap },
+    pathFromRoot: [{ paramMap: of(paramMap) }],
+  };
+
+  await TestBed.configureTestingModule({
+    imports: [AdminSettingsCourtsPageComponent],
+    providers: [
+      provideHttpClient(withInterceptors([apiErrorInterceptor])),
+      provideHttpClientTesting(),
+      provideRouter([]),
+      provideApiConfiguration('/api/v1'),
+      provideTransloco({
+        config: {
+          availableLangs: ['es', 'en'],
+          defaultLang: 'es',
+          reRenderOnLangChange: true,
+          scopes: { keepCasing: true },
+        },
+        loader: CourtsI18nLoader,
+      }),
+      provideTranslocoScope('admin-settings'),
+      provideTranslocoScope('errors'),
+      { provide: ActivatedRoute, useValue: fakeRoute },
+      // 2027-01-10T01:30:00Z = 2027-01-09 22:30 in Cordoba!
+      { provide: ADMIN_SETTINGS_CLOCK, useValue: () => new Date('2027-01-10T01:30:00Z') },
+    ],
+  }).compileComponents();
+
+  const transloco = TestBed.inject(TranslocoService);
+  await firstValueFrom(transloco.load('es'));
+  await firstValueFrom(transloco.load('admin-settings/es'));
+  await firstValueFrom(transloco.load('errors/es'));
+
+  const session = TestBed.inject(SessionService);
+  session.setSession({
+    authenticated: true,
+    demo: false,
+    memberships: [{ clubId: CLUB_ID, clubSlug: 'club-demo', clubName: 'Club Demo', role }],
+    user: {
+      id: 'user-1',
+      email: role === 'OWNER' ? 'owner@example.com' : 'staff@example.com',
+      fullName: 'Admin User',
+      phone: null,
+      locale: 'es',
+      emailVerified: true,
+    },
+  });
+
+  const fixture = TestBed.createComponent(AdminSettingsCourtsPageComponent);
+  fixture.detectChanges();
+  return { fixture, httpMock: TestBed.inject(HttpTestingController) };
+}
+
+function flushLoad(httpMock: HttpTestingController, courts: AdminCourt[] = SAMPLE_COURTS): void {
+  httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`).flush(SAMPLE_CLUB);
+  httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}/courts`).flush(courts);
+}
+
+describe('AdminSettingsCourtsPageComponent', () => {
+  afterEach(() => {
+    TestBed.inject(HttpTestingController).verify();
+  });
+
+  it('renders loading, empty, error with retry, and success states', async () => {
+    const { fixture, httpMock } = await setup('OWNER');
+    expect(fixture.nativeElement.querySelector('[aria-busy="true"]')).not.toBeNull();
+
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}`)
+      .flush({ code: 'INTERNAL_ERROR', status: 500 }, { status: 500, statusText: 'Error' });
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}/courts`).flush([]);
+    await settle(fixture);
+    expect(fixture.nativeElement.textContent).toContain('No pudimos cargar las canchas');
+
+    const retryBtn = fixture.nativeElement.querySelector('app-error-state button') as HTMLButtonElement;
+    retryBtn.click();
+    fixture.detectChanges();
+    flushLoad(httpMock, []);
+    await settle(fixture);
+    expect(fixture.nativeElement.textContent).toContain('Todavía no hay canchas');
+  });
+
+  it('hides mutating controls for STAFF', async () => {
+    const { fixture, httpMock } = await setup('STAFF');
+    flushLoad(httpMock);
+    await settle(fixture);
+
+    expect(fixture.nativeElement.textContent).toContain('Solo lectura');
+    expect(fixture.nativeElement.textContent).toContain('Cancha 1');
+    expect(fixture.nativeElement.querySelector('[data-testid="new-court-btn"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="edit-court-court-1"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="deactivate-court-court-1"]')).toBeNull();
+  });
+
+  it('shows duplicated name CONFLICT error next to name field, moves focus, and double-click saves once', async () => {
+    const { fixture, httpMock } = await setup('OWNER');
+    flushLoad(httpMock);
+    await settle(fixture);
+
+    (fixture.nativeElement.querySelector('[data-testid="new-court-btn"] button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const nameInput = fixture.nativeElement.querySelector('[data-testid="court-name-input"]') as HTMLInputElement;
+    nameInput.value = 'Cancha 1';
+    nameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const formEl = fixture.nativeElement.querySelector('[data-testid="court-editor"] form') as HTMLFormElement;
+    formEl.dispatchEvent(new Event('submit'));
+    formEl.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    const req = httpMock.expectOne({ method: 'POST', url: `/api/v1/admin/clubs/${CLUB_ID}/courts` });
+    req.flush({ code: 'CONFLICT', status: 409 }, { status: 409, statusText: 'Conflict' });
+    await settle(fixture);
+
+    expect(fixture.nativeElement.textContent).toContain('Ya existe otra cancha con ese nombre');
+    expect(document.activeElement).toBe(nameInput);
+  });
+
+  it('checks future bookings with courtId in club timezone before deactivating, and allows reactivating', async () => {
+    const { fixture, httpMock } = await setup('OWNER');
+    flushLoad(httpMock);
+    await settle(fixture);
+
+    const deactivateBtn = fixture.nativeElement.querySelector(
+      '[data-testid="deactivate-court-court-1"] button',
+    ) as HTMLButtonElement;
+    deactivateBtn.click();
+    fixture.detectChanges();
+
+    const checkReq = httpMock.expectOne(
+      (r) =>
+        r.method === 'GET' &&
+        r.url === `/api/v1/admin/clubs/${CLUB_ID}/bookings` &&
+        r.params.get('courtId') === 'court-1' &&
+        r.params.get('from') === '2027-01-09' &&
+        r.params.getAll('status')?.join(',') === 'CONFIRMED,PENDING_PAYMENT',
+    );
+    checkReq.flush({ items: [], page: 0, size: 1, totalItems: 3 });
+    await settle(fixture);
+
+    expect(fixture.nativeElement.textContent).toContain('3 reservas o bloqueos desde hoy');
+    expect(fixture.nativeElement.textContent).toContain('siguen en la agenda');
+
+    const confirmBtn = fixture.nativeElement.querySelector(
+      '[data-testid="confirm-deactivate-court-btn"] button',
+    ) as HTMLButtonElement;
+    confirmBtn.click();
+    fixture.detectChanges();
+
+    const putReq = httpMock.expectOne({
+      method: 'PUT',
+      url: `/api/v1/admin/clubs/${CLUB_ID}/courts/court-1`,
+    });
+    expect(putReq.request.body.active).toBe(false);
+    putReq.flush({ ...SAMPLE_COURTS[0], active: false });
+    await settle(fixture);
+
+    // Reactivate court-2
+    const activateBtn = fixture.nativeElement.querySelector(
+      '[data-testid="activate-court-court-2"] button',
+    ) as HTMLButtonElement;
+    activateBtn.click();
+    fixture.detectChanges();
+
+    const activateReq = httpMock.expectOne({
+      method: 'PUT',
+      url: `/api/v1/admin/clubs/${CLUB_ID}/courts/court-2`,
+    });
+    expect(activateReq.request.body.active).toBe(true);
+    activateReq.flush({ ...SAMPLE_COURTS[1], active: true });
+    await settle(fixture);
+  });
+});

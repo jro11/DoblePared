@@ -1,9 +1,12 @@
 import { Routes } from '@angular/router';
 import { provideTranslocoScope } from '@jsverse/transloco';
 import { clubOwnerGuard } from '../../../core/guards/club-owner.guard';
-import { PlaceholderPageComponent } from '../../../shared/ui/placeholder-page/placeholder-page.component';
 import { AdminSettingsClubPageComponent } from './admin-settings-club-page.component';
+import { AdminSettingsCourtsPageComponent } from './admin-settings-courts-page.component';
+import { AdminSettingsHoursPageComponent } from './admin-settings-hours-page.component';
 import { AdminSettingsPricesPageComponent } from './admin-settings-prices-page.component';
+import { AdminSettingsTeamPageComponent } from './admin-settings-team-page.component';
+import { adminSettingsUnsavedGuard } from './admin-settings-unsaved.guard';
 
 export const ADMIN_SETTINGS_ROUTES: Routes = [
   {
@@ -19,30 +22,32 @@ export const ADMIN_SETTINGS_ROUTES: Routes = [
         path: 'club',
         title: 'admin-settings:club.title',
         component: AdminSettingsClubPageComponent,
+        canDeactivate: [adminSettingsUnsavedGuard],
       },
       {
         path: 'canchas',
         title: 'admin-settings:courts.title',
-        component: PlaceholderPageComponent,
-        data: { headingKey: 'admin-settings.courts.heading' },
+        component: AdminSettingsCourtsPageComponent,
+        canDeactivate: [adminSettingsUnsavedGuard],
       },
       {
         path: 'horarios',
         title: 'admin-settings:hours.title',
-        component: PlaceholderPageComponent,
-        data: { headingKey: 'admin-settings.hours.heading' },
+        component: AdminSettingsHoursPageComponent,
+        canDeactivate: [adminSettingsUnsavedGuard],
       },
       {
         path: 'precios',
         title: 'admin-settings:prices.title',
         component: AdminSettingsPricesPageComponent,
+        canDeactivate: [adminSettingsUnsavedGuard],
       },
       {
         path: 'equipo',
         canActivate: [clubOwnerGuard],
         title: 'admin-settings:team.title',
-        component: PlaceholderPageComponent,
-        data: { headingKey: 'admin-settings.team.heading' },
+        component: AdminSettingsTeamPageComponent,
+        canDeactivate: [adminSettingsUnsavedGuard],
       },
     ],
   },

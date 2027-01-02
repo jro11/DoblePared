@@ -1,6 +1,5 @@
 {
   "common": {
-    "timezoneLabel": "Zona horaria del club: {{timezone}}",
     "nextDaySuffix": "(del día siguiente)",
     "nextDayShort": "(+1)",
     "edit": "Editar",
@@ -10,7 +9,16 @@
     "saving": "Guardando…",
     "notSpecified": "Sin especificar",
     "enabled": "Activada",
-    "disabled": "Desactivada"
+    "disabled": "Desactivada",
+    "active": "Activa",
+    "inactive": "Inactiva"
+  },
+  "unsaved": {
+    "title": "¿Salir sin guardar?",
+    "description": "Tenés cambios sin guardar en este formulario.",
+    "body": "Si salís ahora, vas a perder los cambios que hiciste.",
+    "stay": "Seguir editando",
+    "leave": "Salir sin guardar"
   },
   "weekdays": {
     "full": {
@@ -90,11 +98,79 @@
   },
   "courts": {
     "title": "Canchas",
-    "heading": "Canchas del club"
+    "heading": "Canchas del club",
+    "subtitle": "Administrá las canchas, su deporte, si son techadas y la duración de cada turno.",
+    "newCourt": "Nueva cancha",
+    "listHeading": "Canchas registradas",
+    "count": "{{count}} canchas",
+    "indoor": "Techada",
+    "outdoor": "Descubierta",
+    "slotMinutes": "Turnos de {{minutes}} min",
+    "deactivate": "Desactivar",
+    "activate": "Reactivar",
+    "errorTitle": "No pudimos cargar las canchas",
+    "emptyTitle": "Todavía no hay canchas",
+    "emptyDescription": "Creá la primera cancha para empezar a recibir reservas.",
+    "editor": {
+      "createTitle": "Nueva cancha",
+      "editTitle": "Editar cancha",
+      "createSubmit": "Crear cancha",
+      "saveChanges": "Guardar cancha"
+    },
+    "fields": {
+      "name": "Nombre de la cancha",
+      "namePlaceholder": "Ej.: Cancha 1",
+      "sport": "Deporte",
+      "slotMinutes": "Duración del turno",
+      "slotMinutesHelp": "Cambiar la duración afecta solo a futuros horarios; las reservas ya creadas mantienen su hora.",
+      "indoor": "Cancha techada",
+      "indoorHelp": "Se muestra en la página pública del club.",
+      "displayOrder": "Orden en la agenda",
+      "displayOrderHelp": "Número entero de 0 a 999. Menor número aparece primero."
+    },
+    "validation": {
+      "nameRequired": "Escribí un nombre para la cancha.",
+      "nameMaxLength": "El nombre no puede superar 60 caracteres.",
+      "nameDuplicate": "Ya existe otra cancha con ese nombre en el club.",
+      "displayOrderRange": "Ingresá un número entero entre 0 y 999."
+    },
+    "deactivateDialog": {
+      "title": "Desactivar cancha",
+      "description": "La cancha deja de mostrarse a los jugadores, pero nunca se borra su historial.",
+      "checking": "Consultando reservas futuras de esta cancha…",
+      "checkError": "No pudimos verificar si tiene reservas futuras. Reintentá antes de desactivarla.",
+      "noFutureBookings": "No tiene reservas ni bloqueos futuros desde hoy. Al desactivarla, deja de mostrarse a los jugadores.",
+      "futureBookingsOne": "Esta cancha tiene 1 reserva o bloqueo desde hoy. Al desactivarla, deja de mostrarse a los jugadores, pero sigue en la agenda.",
+      "futureBookingsMany": "Esta cancha tiene {{count}} reservas o bloqueos desde hoy. Al desactivarla, deja de mostrarse a los jugadores, pero siguen en la agenda.",
+      "confirm": "Desactivar cancha",
+      "deactivating": "Desactivando…"
+    },
+    "toasts": {
+      "created": "Creamos la cancha.",
+      "updated": "Actualizamos la cancha.",
+      "deactivated": "Desactivamos la cancha.",
+      "activated": "Reactivamos la cancha."
+    }
   },
   "hours": {
     "title": "Horarios",
-    "heading": "Horarios de apertura"
+    "heading": "Horarios de apertura",
+    "subtitle": "Definí en qué franja abre el club cada día de la semana. Los horarios que pasan medianoche se indican como del día siguiente.",
+    "errorTitle": "No pudimos cargar los horarios de apertura",
+    "emptyTitle": "No encontramos los datos del club",
+    "emptyDescription": "Volvé a intentar desde el panel.",
+    "openDay": "Abierto",
+    "closed": "Cerrado",
+    "from": "Desde",
+    "to": "Hasta",
+    "copyToAll": "Copiar a todos los días",
+    "validation": {
+      "endAfterStart": "El horario de cierre debe ser posterior al de apertura."
+    },
+    "toasts": {
+      "saved": "Guardamos los horarios de apertura.",
+      "copied": "Copiamos ese horario a todos los días."
+    }
   },
   "prices": {
     "title": "Precios",
@@ -156,6 +232,7 @@
       "subtitleDraft": "Mostrando los horarios con la regla que estás editando antes de guardar.",
       "draftActiveBadge": "Vista previa sin guardar",
       "courtLabel": "Cancha para previsualizar",
+      "dayTabsLabel": "Elegir día de la semana",
       "noCourtsTitle": "No hay canchas para mostrar",
       "noCourtsDescription": "Creá una cancha primero para ver los horarios disponibles.",
       "closed": "Cerrado",
@@ -179,6 +256,41 @@
   },
   "team": {
     "title": "Equipo",
-    "heading": "Equipo del club"
+    "heading": "Equipo del club",
+    "subtitle": "Agregá personas que ya tengan cuenta en Doble Pared como dueño o equipo. El club siempre necesita al menos un dueño.",
+    "addHeading": "Agregar integrante",
+    "listHeading": "Integrantes actuales",
+    "count": "{{count}} integrantes",
+    "addSubmit": "Agregar al equipo",
+    "adding": "Agregando…",
+    "remove": "Quitar",
+    "errorTitle": "No pudimos cargar el equipo del club",
+    "emptyTitle": "Todavía no hay integrantes",
+    "emptyDescription": "Agregá un integrante con su email registrado.",
+    "fields": {
+      "email": "Email de la cuenta",
+      "emailPlaceholder": "nombre@club.com",
+      "emailHelp": "La persona debe haber creado una cuenta antes con este email.",
+      "role": "Rol",
+      "roleHelp": "Dueño puede editar configuración y equipo; Equipo opera la agenda y lee la configuración."
+    },
+    "validation": {
+      "emailRequired": "Escribí un email.",
+      "emailInvalid": "Ingresá un email válido.",
+      "userNotFound": "No existe ninguna cuenta con ese email. Pedile que primero se registre en Doble Pared.",
+      "alreadyMember": "Esa persona ya forma parte del equipo del club."
+    },
+    "removeDialog": {
+      "title": "Quitar del equipo",
+      "description": "Esta persona va a dejar de tener acceso al panel del club.",
+      "body": "¿Querés quitar a {{name}} ({{email}}) del equipo?",
+      "confirm": "Quitar del equipo",
+      "removing": "Quitando…",
+      "lastOwnerError": "No podés quitar al único dueño del club. Agregá otro dueño antes de quitar a esta persona."
+    },
+    "toasts": {
+      "added": "Agregamos al integrante al equipo.",
+      "removed": "Quitamos al integrante del equipo."
+    }
   }
 }

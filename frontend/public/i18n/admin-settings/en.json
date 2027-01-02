@@ -1,6 +1,5 @@
 {
   "common": {
-    "timezoneLabel": "Club time zone: {{timezone}}",
     "nextDaySuffix": "(next day)",
     "nextDayShort": "(+1)",
     "edit": "Edit",
@@ -10,7 +9,16 @@
     "saving": "Saving…",
     "notSpecified": "Not specified",
     "enabled": "Enabled",
-    "disabled": "Disabled"
+    "disabled": "Disabled",
+    "active": "Active",
+    "inactive": "Inactive"
+  },
+  "unsaved": {
+    "title": "Leave without saving?",
+    "description": "You have unsaved changes in this form.",
+    "body": "If you leave now, the changes you made will be lost.",
+    "stay": "Keep editing",
+    "leave": "Leave without saving"
   },
   "weekdays": {
     "full": {
@@ -90,11 +98,79 @@
   },
   "courts": {
     "title": "Courts",
-    "heading": "Club courts"
+    "heading": "Club courts",
+    "subtitle": "Manage courts, their sport, indoor/outdoor status, and slot length.",
+    "newCourt": "New court",
+    "listHeading": "Registered courts",
+    "count": "{{count}} courts",
+    "indoor": "Indoor",
+    "outdoor": "Outdoor",
+    "slotMinutes": "{{minutes}}-min slots",
+    "deactivate": "Deactivate",
+    "activate": "Reactivate",
+    "errorTitle": "We couldn't load the courts",
+    "emptyTitle": "No courts yet",
+    "emptyDescription": "Create the first court to start accepting bookings.",
+    "editor": {
+      "createTitle": "New court",
+      "editTitle": "Edit court",
+      "createSubmit": "Create court",
+      "saveChanges": "Save court"
+    },
+    "fields": {
+      "name": "Court name",
+      "namePlaceholder": "e.g. Court 1",
+      "sport": "Sport",
+      "slotMinutes": "Slot length",
+      "slotMinutesHelp": "Changing the slot length affects future availability only; existing bookings keep their time.",
+      "indoor": "Indoor court",
+      "indoorHelp": "Shown on the public club page.",
+      "displayOrder": "Agenda order",
+      "displayOrderHelp": "Whole number from 0 to 999. Lower numbers appear first."
+    },
+    "validation": {
+      "nameRequired": "Enter a court name.",
+      "nameMaxLength": "Name must be at most 60 characters.",
+      "nameDuplicate": "Another court in this club already has that name.",
+      "displayOrderRange": "Enter a whole number between 0 and 999."
+    },
+    "deactivateDialog": {
+      "title": "Deactivate court",
+      "description": "The court stops appearing for players, while its history is kept.",
+      "checking": "Checking future bookings for this court…",
+      "checkError": "We couldn't check future bookings. Try again before deactivating.",
+      "noFutureBookings": "This court has no future bookings or blocks from today on. Deactivating hides it from players.",
+      "futureBookingsOne": "This court has 1 booking or block from today on. Deactivating hides it from players, but it stays in the agenda.",
+      "futureBookingsMany": "This court has {{count}} bookings or blocks from today on. Deactivating hides it from players, but they stay in the agenda.",
+      "confirm": "Deactivate court",
+      "deactivating": "Deactivating…"
+    },
+    "toasts": {
+      "created": "Court created.",
+      "updated": "Court updated.",
+      "deactivated": "Court deactivated.",
+      "activated": "Court reactivated."
+    }
   },
   "hours": {
     "title": "Opening hours",
-    "heading": "Opening hours"
+    "heading": "Opening hours",
+    "subtitle": "Set when the club opens each weekday. Closing times past midnight are marked as next day.",
+    "errorTitle": "We couldn't load opening hours",
+    "emptyTitle": "We couldn't find the club details",
+    "emptyDescription": "Try again from the panel.",
+    "openDay": "Open",
+    "closed": "Closed",
+    "from": "From",
+    "to": "To",
+    "copyToAll": "Copy to every day",
+    "validation": {
+      "endAfterStart": "Closing time must be after opening time."
+    },
+    "toasts": {
+      "saved": "Opening hours saved.",
+      "copied": "Copied those hours to every day."
+    }
   },
   "prices": {
     "title": "Prices",
@@ -156,6 +232,7 @@
       "subtitleDraft": "Showing time slots with the rule you are editing before saving.",
       "draftActiveBadge": "Unsaved preview",
       "courtLabel": "Court to preview",
+      "dayTabsLabel": "Choose weekday",
       "noCourtsTitle": "No courts to preview",
       "noCourtsDescription": "Create a court first to preview available time slots.",
       "closed": "Closed",
@@ -179,6 +256,41 @@
   },
   "team": {
     "title": "Team",
-    "heading": "Club team"
+    "heading": "Club team",
+    "subtitle": "Add people who already have a Doble Pared account as owner or staff. The club always needs at least one owner.",
+    "addHeading": "Add member",
+    "listHeading": "Current members",
+    "count": "{{count}} members",
+    "addSubmit": "Add to team",
+    "adding": "Adding…",
+    "remove": "Remove",
+    "errorTitle": "We couldn't load the club team",
+    "emptyTitle": "No team members yet",
+    "emptyDescription": "Add a team member using their registered email.",
+    "fields": {
+      "email": "Account email",
+      "emailPlaceholder": "name@club.com",
+      "emailHelp": "The person must already have an account with this email.",
+      "role": "Role",
+      "roleHelp": "Owner can edit settings and team; Staff manages the agenda and reads settings."
+    },
+    "validation": {
+      "emailRequired": "Enter an email address.",
+      "emailInvalid": "Enter a valid email address.",
+      "userNotFound": "No account exists with that email. Ask them to sign up on Doble Pared first.",
+      "alreadyMember": "That person is already on the club team."
+    },
+    "removeDialog": {
+      "title": "Remove from team",
+      "description": "This person will lose access to the club panel.",
+      "body": "Remove {{name}} ({{email}}) from the team?",
+      "confirm": "Remove from team",
+      "removing": "Removing…",
+      "lastOwnerError": "You can't remove the club's only owner. Add another owner before removing this person."
+    },
+    "toasts": {
+      "added": "Member added to the team.",
+      "removed": "Member removed from the team."
+    }
   }
 }
