@@ -1,6 +1,7 @@
 package com.courtbooking.club.internal;
 
 import com.courtbooking.api.model.ErrorCode;
+import com.courtbooking.club.OpeningWindow;
 import com.courtbooking.club.PricedSlot;
 import com.courtbooking.club.SlotCatalog;
 import com.courtbooking.shared.ApiException;
@@ -12,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
@@ -38,6 +40,12 @@ class JpaSlotCatalog implements SlotCatalog {
     @Override
     public boolean isOpen(UUID clubId, LocalDate date) {
         return openingHours.findByIdClubIdAndIdWeekday(clubId, date.getDayOfWeek().getValue()).isPresent();
+    }
+
+    @Override
+    public Optional<OpeningWindow> openingHours(UUID clubId, LocalDate date) {
+        return openingHours.findByIdClubIdAndIdWeekday(clubId, date.getDayOfWeek().getValue())
+                .map(hours -> new OpeningWindow(hours.getOpensMinute(), hours.getClosesMinute()));
     }
 
     @Override

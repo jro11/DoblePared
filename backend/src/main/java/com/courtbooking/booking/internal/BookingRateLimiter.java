@@ -28,7 +28,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * never leak or double-free a place.
  */
 @Component
-class BookingRateLimiter {
+public class BookingRateLimiter {
 
     private static final Duration ATTEMPT_WINDOW = Duration.ofMinutes(10);
     private static final int MAX_IP_ENTRIES_BEFORE_PRUNE = 10_000;
@@ -116,7 +116,7 @@ class BookingRateLimiter {
     }
 
     /** Clears in-memory buckets and tracked holds between integration tests. */
-    void clear() {
+    public void clear() {
         attemptsByIp.clear();
         synchronized (holdsMonitor) {
             holdsByBooking.clear();

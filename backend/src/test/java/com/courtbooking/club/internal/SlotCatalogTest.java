@@ -3,6 +3,7 @@ package com.courtbooking.club.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.courtbooking.api.model.Sport;
+import com.courtbooking.club.OpeningWindow;
 import com.courtbooking.club.PricedSlot;
 import com.courtbooking.club.SlotCatalog;
 import com.courtbooking.testing.IntegrationTest;
@@ -152,5 +153,17 @@ class SlotCatalogTest extends IntegrationTest {
         assertThat(catalog.price(court, at1800, at2230)).hasValue(6_000_000);
         assertThat(catalog.price(court, at1730, at1930)).hasValue(3_000_000);
         assertThat(catalog.price(court, at1830, at2000)).isEmpty();
+    }
+
+    @Test
+    void openingHoursReturnsWindowForOpenDayAfterMidnightAndEmptyForClosedDay() {
+        UUID club = data.club().insert();
+        // Friday 09:00-24:00, Saturday 09:00-01:30 (1530), Sunday closed.
+        data.openingHours(club, 5, 540, 1440);
+        data.openingHours(club, 6, 540, 1530);
+
+        assertThat(catalog.openingHours(club, FRIDAY)).contains(new OpeningWindow(540, 1440));
+        assertThat(catalog.openingHours(club, SATURDAY)).contains(new OpeningWindow(540, 1530));
+        assertThat(catalog.openingHours(club, SUNDAY)).isEmpty();
     }
 }

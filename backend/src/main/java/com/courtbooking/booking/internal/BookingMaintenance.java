@@ -14,7 +14,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * {@code FOR NO KEY UPDATE SKIP LOCKED}, so two runs never wait for each other.
  */
 @Service
-class BookingMaintenance {
+public class BookingMaintenance {
 
     private static final int BATCH = 100;
 
@@ -34,11 +34,11 @@ class BookingMaintenance {
         this.transaction = new TransactionTemplate(transactionManager);
     }
 
-    void expireRunOutHolds() {
+    public void expireRunOutHolds() {
         inBatches(() -> store.claimRunOutHolds(BATCH), lifecycle::expire);
     }
 
-    void completeEndedBookings() {
+    public void completeEndedBookings() {
         inBatches(() -> store.claimConfirmedEndedBefore(clock.instant().minus(COMPLETE_AFTER), BATCH),
                 lifecycle::complete);
     }
