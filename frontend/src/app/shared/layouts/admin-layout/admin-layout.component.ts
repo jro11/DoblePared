@@ -116,7 +116,7 @@ interface AdminNavLink {
             <div class="flex flex-col gap-1">
               @for (item of visiblePrimaryLinks(); track item.path) {
                 <a
-                  [routerLink]="['/admin', clubId(), item.path]"
+                  [routerLink]="linkCommands(item.path)"
                   routerLinkActive="bg-ink text-surface"
                   class="flex min-h-[2.75rem] items-center rounded-[var(--radius-ui)] px-3 text-small font-bold text-ink no-underline transition-colors duration-[var(--motion-fast)] hover:bg-taken"
                 >
@@ -137,7 +137,7 @@ interface AdminNavLink {
 
               @for (item of visibleSettingsLinks(); track item.path) {
                 <a
-                  [routerLink]="['/admin', clubId(), item.path]"
+                  [routerLink]="linkCommands(item.path)"
                   routerLinkActive="bg-ink text-surface"
                   class="flex min-h-[2.75rem] items-center rounded-[var(--radius-ui)] px-3 text-small font-bold text-ink no-underline transition-colors duration-[var(--motion-fast)] hover:bg-taken"
                 >
@@ -162,7 +162,7 @@ interface AdminNavLink {
           <div class="flex flex-col gap-1">
             @for (item of visiblePrimaryLinks(); track item.path) {
               <a
-                [routerLink]="['/admin', clubId(), item.path]"
+                [routerLink]="linkCommands(item.path)"
                 routerLinkActive="bg-ink text-surface"
                 (click)="mobileNavOpen.set(false)"
                 class="flex min-h-[2.75rem] items-center rounded-[var(--radius-ui)] px-3 text-body font-bold text-ink no-underline hover:bg-taken"
@@ -184,7 +184,7 @@ interface AdminNavLink {
 
             @for (item of visibleSettingsLinks(); track item.path) {
               <a
-                [routerLink]="['/admin', clubId(), item.path]"
+                [routerLink]="linkCommands(item.path)"
                 routerLinkActive="bg-ink text-surface"
                 (click)="mobileNavOpen.set(false)"
                 class="flex min-h-[2.75rem] items-center rounded-[var(--radius-ui)] px-3 text-body font-bold text-ink no-underline hover:bg-taken"
@@ -256,6 +256,10 @@ export class AdminLayoutComponent {
   protected readonly visibleSettingsLinks = computed(() =>
     this.settingsLinks.filter((item) => !item.ownerOnly || this.isOwner()),
   );
+
+  protected linkCommands(path: string): readonly string[] {
+    return ['/admin', this.clubId(), ...path.split('/')];
+  }
 
   protected skipToMain(event: Event): void {
     event.preventDefault();
