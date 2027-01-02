@@ -226,7 +226,9 @@ describe('AdminSettingsHoursPageComponent', () => {
     expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
 
     const unloadDirty = new Event('beforeunload', { cancelable: true });
+    const preventDefaultSpy = vi.spyOn(unloadDirty, 'preventDefault');
     window.dispatchEvent(unloadDirty);
+    expect(preventDefaultSpy).toHaveBeenCalledTimes(1);
     expect(unloadDirty.defaultPrevented).toBe(true);
 
     const formEl = fixture.nativeElement.querySelector('form') as HTMLFormElement;

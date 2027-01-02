@@ -246,9 +246,28 @@ describe('AdminSettingsTeamPageComponent', () => {
     });
     await settle(fixture);
 
-    // No red "Escribí un email." error after reset, and focus returns to email input
+    // No red "Escribí un email." error after reset, focus returns to email input, and blurring empty still shows no required error
     expect(fixture.nativeElement.textContent).not.toContain('Escribí un email.');
     expect(document.activeElement).toBe(emailInput);
+
+    emailInput.dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Escribí un email.');
+
+    // Invalid format still reports on blur
+    emailInput.value = 'not-an-email';
+    emailInput.dispatchEvent(new Event('input'));
+    emailInput.dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Ingresá un email válido.');
+
+    // Submitting empty shows required error
+    emailInput.value = '';
+    emailInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    formEl.dispatchEvent(new Event('submit'));
+    await settle(fixture);
+    expect(fixture.nativeElement.textContent).toContain('Escribí un email.');
   });
 
   it('warns when removing self, refreshes session and leaves the club panel after self-removal', async () => {

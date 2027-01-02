@@ -97,6 +97,30 @@ export default async function adminSettings({ page, api, shot, expect, lang, wid
   await expect(page.getByTestId('courts-list')).toBeVisible();
   await shot('courts-owner');
 
+  if (width <= 390) {
+    // Item 1: edit first court, dirty it, click edit on last court -> stay restores focus to button; leave focuses & scrolls editor into view
+    const courtRows = page.getByTestId('courts-list').locator('li');
+    await courtRows.first().getByRole('button', { name: texts.edit }).click();
+    await expect(page.getByTestId('court-name-input')).toBeFocused();
+    await page.getByTestId('court-name-input').fill('Cancha 1 Edit');
+
+    const lastCourtEditBtn = courtRows.last().getByRole('button', { name: texts.edit });
+    await lastCourtEditBtn.scrollIntoViewIfNeeded();
+    await lastCourtEditBtn.click();
+    await expect(page.getByTestId('unsaved-stay-btn')).toBeVisible();
+    await page.getByTestId('unsaved-stay-btn').getByRole('button').click();
+    await expect(lastCourtEditBtn).toBeFocused();
+
+    await lastCourtEditBtn.click();
+    await expect(page.getByTestId('unsaved-leave-btn')).toBeVisible();
+    await page.getByTestId('unsaved-leave-btn').getByRole('button').click();
+    await expect(page.getByTestId('court-name-input')).toBeFocused();
+    const courtBox = await page.getByTestId('court-name-input').boundingBox();
+    const vpHeight = page.viewportSize().height;
+    expect(courtBox && courtBox.y >= 0 && courtBox.y + courtBox.height <= vpHeight).toBe(true);
+    await page.getByTestId('court-editor').getByRole('button').first().click();
+  }
+
   // Opening hours
   await openNavLink(texts.hoursNav);
   await expect(page.getByRole('heading', { level: 1, name: texts.hoursHeading })).toBeVisible();
@@ -147,6 +171,30 @@ export default async function adminSettings({ page, api, shot, expect, lang, wid
   await page.getByTestId('save-price-rule-btn').getByRole('button').click();
   await expect(page.getByTestId('price-rule-editor')).toHaveCount(0);
   await expect(page.getByTestId('price-rules-list').locator('li').first()).toContainText(originalPriceText);
+
+  if (width <= 390) {
+    // Item 1 (Prices): edit first rule, dirty it, click edit on last rule -> stay restores focus; leave focuses & scrolls editor into view
+    const ruleRows = page.getByTestId('price-rules-list').locator('li');
+    await ruleRows.first().getByRole('button', { name: texts.edit }).click();
+    await expect(page.getByTestId('price-rule-name-input')).toBeFocused();
+    await page.getByTestId('price-rule-name-input').fill('Tarifa Edit');
+
+    const lastRuleEditBtn = ruleRows.last().getByRole('button', { name: texts.edit });
+    await lastRuleEditBtn.scrollIntoViewIfNeeded();
+    await lastRuleEditBtn.click();
+    await expect(page.getByTestId('unsaved-stay-btn')).toBeVisible();
+    await page.getByTestId('unsaved-stay-btn').getByRole('button').click();
+    await expect(lastRuleEditBtn).toBeFocused();
+
+    await lastRuleEditBtn.click();
+    await expect(page.getByTestId('unsaved-leave-btn')).toBeVisible();
+    await page.getByTestId('unsaved-leave-btn').getByRole('button').click();
+    await expect(page.getByTestId('price-rule-name-input')).toBeFocused();
+    const ruleBox = await page.getByTestId('price-rule-name-input').boundingBox();
+    const vpHeight = page.viewportSize().height;
+    expect(ruleBox && ruleBox.y >= 0 && ruleBox.y + ruleBox.height <= vpHeight).toBe(true);
+    await page.getByTestId('price-rule-editor').getByRole('button').first().click();
+  }
 
   // Team (owner only)
   await openNavLink(texts.teamNav);

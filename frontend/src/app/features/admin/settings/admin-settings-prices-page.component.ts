@@ -1355,12 +1355,18 @@ export class AdminSettingsPricesPageComponent implements UnsavedChangesGuardTarg
 
   private focusEditorStart(): void {
     focusAfterRender(this.injector, () => {
-      const section = this.editorSection()?.nativeElement;
-      section?.scrollIntoView?.({ block: 'start' });
-      const input = this.hostEl.nativeElement.querySelector<HTMLInputElement>(
-        '[data-testid="price-rule-name-input"]',
-      );
-      input?.focus();
+      const focusNow = () => {
+        const section = this.editorSection()?.nativeElement;
+        section?.scrollIntoView?.({ block: 'start' });
+        const input = this.hostEl.nativeElement.querySelector<HTMLInputElement>(
+          '[data-testid="price-rule-name-input"]',
+        );
+        input?.focus();
+      };
+      focusNow();
+      // Run again after OverlayStackService's microtask focus restoration and scroll unlock
+      // when opening the editor right after confirming the unsaved-changes dialog.
+      setTimeout(focusNow, 0);
     });
   }
 

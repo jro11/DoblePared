@@ -373,14 +373,13 @@ export class AdminSettingsTeamPageComponent implements UnsavedChangesGuardTarget
       return this.transloco.translate('admin-settings.team.validation.alreadyMember', {}, lang);
     }
     const field = this.addForm.email();
-    if (!field.touched() && !this.attempted()) {
-      return '';
-    }
     const trimmed = this.formModel().email.trim();
     if (!trimmed) {
-      return this.transloco.translate('admin-settings.team.validation.emailRequired', {}, lang);
+      return this.attempted()
+        ? this.transloco.translate('admin-settings.team.validation.emailRequired', {}, lang)
+        : '';
     }
-    if (field.errors().some((e) => e.kind === 'email')) {
+    if ((field.touched() || this.attempted()) && field.errors().some((e) => e.kind === 'email')) {
       return this.transloco.translate('admin-settings.team.validation.emailInvalid', {}, lang);
     }
     return '';
