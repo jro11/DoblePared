@@ -42,7 +42,7 @@ Like a real provider, it does not forget its orders when the application restart
   | `config.online` | `success_url`, `failure_url`, `pending_url` → `/reserva/{reference}/estado`; `auto_return: all` |
   | `config.payment_method.not_allowed_types` | Cash and ATM. They are paid days later and a hold lasts minutes |
 
-- The answer brings `id` and `checkout_url`. Read the state with `GET /v1/orders/{id}`. Refund in full with `POST /v1/orders/{id}/refund`, **empty body**, and `X-Idempotency-Key` = `refund.id`.
+- The answer brings `id` and `checkout_url`. Read the state with `GET /v1/orders/{id}`. Refund in full with `POST /v1/orders/{id}/refund`, **the body `{}`**, and `X-Idempotency-Key` = `refund.id`.
 - Repeating a create key gives `409 idempotency_key_already_used`. Treat it as "it may exist": look the order up with `findOrder` before giving up.
 - Find an order without its id: `GET /v1/orders?external_reference={payment.id}&begin_date=…&end_date=…`. Both dates are required, in RFC 3339, and at most 30 days apart: use one day before and after `payment.created_at`.
 - Timeouts: 3 s to connect, 10 s to read. One retry, only for network errors, with the same key.
@@ -71,14 +71,14 @@ One method, `PaymentProcessor.process(providerOrderId)`, used by the webhook, th
 | Order in Mercado Pago | Payment | Event |
 |---|---|---|
 | `created`, `action_required`, `processing` | stays `CREATED` | |
-| `processed` / `accredited` | `PAID` | `PaymentApproved` |
+| `processed` / `accredited`, or `processed` / `partially_refunded` | `PAID` | `PaymentApproved` |
 | `failed`, any other `canceled` | `FAILED` | `PaymentRejected` |
 | `expired`, or `canceled` with `status_detail: expired` (how the sandbox ends an order that ran out of time) | `EXPIRED` | `PaymentRejected` |
 | `refunded` | `REFUNDED` | See *Refund made from the provider's panel* |
 | `charged_back` | `CHARGED_BACK` | Email to the owners |
 | Anything else | No change | Warning in the log |
 
-Before accepting `PAID`, check that external reference, currency and amount match ours. If the amount does not, refund it with `AMOUNT_MISMATCH` and log an error.
+Before accepting `PAID`, check that external reference, currency and amount match ours. If the amount does not, refund it with `AMOUNT_MISMATCH` and log an error. A paid order that arrives without its amount, currency or reference is an answer that cannot be read: nothing changes, the notification is not marked as processed and it is asked again.
 
 Correctness comes from the state of the payment under a lock, not from remembering which notifications arrived.
 
@@ -94,7 +94,7 @@ When the player returns from checkout, the page asks for the booking every 2 sec
 
 1. The refund row is created in the same transaction as the reason for it.
 2. A job sends it: attempts after 0, 1, 5, 30 minutes, 2 and 12 hours. Then ask for the order: if the money went back, the refund succeeded; if it is still there, `FAILED`, an email to the club's owners and a visible notice in the panel. If the provider cannot say, keep trying every 12 hours: a refund wrongly marked `FAILED` is paid twice.
-3. "Already refunded" from the provider counts as success.
+3. "Already refunded" from the provider counts as success. An accepted request does not: the refund succeeded when the order says `refunded` and none of its refunds is unfinished. Otherwise it stays `PENDING` and the next attempt, with the same key, asks again.
 4. A payment has one refund at most (unique in the database).
 5. Only a `PAID` payment is refunded. After a chargeback, a pending refund is closed without sending it.
 
@@ -105,6 +105,8 @@ The club can return a deposit from the panel of Mercado Pago, without us. We lea
 1. The refund is recorded as `SUCCEEDED`, with its amount, its date and the reason `PROVIDER_PANEL`. So the booking shows it, and nobody refunds it again.
 2. It publishes `RefundedFromProviderPanel(UUID refundId, UUID bookingId, long amountCents)`, in the package `payment`, **instead of** `RefundSucceeded`. With it, the owners of the club (`club-attention`) and the player (`refund-succeeded`) are told, spec 05. Only one of the two events exists for a refund: both would use the same dedupe key and the player could get the wrong text.
 3. **The booking stays as it is** and keeps its slot. Whoever returned the money decides whether the match is played; to free the court, the club cancels the booking.
+
+Returning only a part of the deposit from the panel changes nothing here: the payment is still `PAID`. If the booking is cancelled later, our full refund returns the rest.
 
 ## Acceptance criteria
 
