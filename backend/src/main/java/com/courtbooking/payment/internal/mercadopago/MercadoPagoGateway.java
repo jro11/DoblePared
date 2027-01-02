@@ -136,7 +136,9 @@ class MercadoPagoGateway implements PaymentGateway {
         OrderStatus status = switch (state) {
             case "created", "action_required", "processing" -> OrderStatus.PENDING;
             case "processed" -> detail.equals("accredited") ? OrderStatus.PAID : OrderStatus.UNKNOWN;
-            case "failed", "canceled" -> OrderStatus.FAILED;
+            case "failed" -> OrderStatus.FAILED;
+            // The sandbox cancels an order that ran out of time, and says why in the detail.
+            case "canceled" -> detail.equals("expired") ? OrderStatus.EXPIRED : OrderStatus.FAILED;
             case "expired" -> OrderStatus.EXPIRED;
             case "refunded" -> OrderStatus.REFUNDED;
             case "charged_back" -> OrderStatus.CHARGED_BACK;

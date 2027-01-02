@@ -95,8 +95,8 @@ class MercadoPagoGatewayTest {
             processed,       partially_refunded, UNKNOWN
             failed,          rejected_by_issuer, FAILED
             canceled,        canceled,           FAILED
-            # How the sandbox ends an order that ran out of time; spec 04 maps every canceled one alike.
-            canceled,        expired,            FAILED
+            # How the sandbox ends an order that ran out of time.
+            canceled,        expired,            EXPIRED
             expired,         expired,            EXPIRED
             refunded,        refunded,           REFUNDED
             charged_back,    in_process,         CHARGED_BACK

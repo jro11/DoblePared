@@ -20,6 +20,19 @@ final class SandboxAnswers {
              "items": [{"title": "Seña Cancha 1, 10/01 19:30", "unit_price": "{{amount}}", "quantity": 1}]}
             """;
 
+    /** An order nobody paid in time: the sandbox cancels it, some minutes after its time. */
+    static final String EXPIRED = """
+            {"id": "{{id}}", "type": "online", "processing_mode": "manual", "external_reference": "{{reference}}",
+             "total_amount": "{{amount}}",
+             "checkout_url": "https://www.mercadopago.com.ar/checkout/v1/redirect?order_id={{id}}",
+             "expiration_time": "PT10M", "country_code": "ARG", "status": "canceled", "status_detail": "expired",
+             "capture_mode": "automatic_async", "currency": "ARS",
+             "created_date": "2027-01-02T12:47:52.255Z", "last_updated_date": "2027-01-02T13:00:28.499Z",
+             "config": {"online": {"auto_return": "all", "retries": {"allowed": false}},
+                        "payment_method": {"not_allowed_types": ["ticket", "atm"]}},
+             "items": [{"title": "Seña Cancha 1, 10/01 19:30", "unit_price": "{{amount}}", "quantity": 1}]}
+            """;
+
     /** {@code GET /v1/orders?external_reference=…}: no checkout URL. */
     static final String FOUND = """
             {"data": [{"id": "{{id}}", "type": "online", "processing_mode": "manual",

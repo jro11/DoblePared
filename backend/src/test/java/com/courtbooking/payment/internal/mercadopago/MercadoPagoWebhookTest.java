@@ -147,6 +147,43 @@ class MercadoPagoWebhookTest extends IntegrationTest {
     }
 
     @Test
+    void ac_03_05_aLatePaymentOfAnOrderThatRanOutOfTimeConfirmsTheBookingIfTheSlotIsFree() throws Exception {
+        Booked booked = book();
+        expire(booked);
+
+        SANDBOX.payerPays(booked.orderId());
+        notify(booked.orderId()).andExpect(status().isOk());
+
+        awaitProcessed(2);
+        assertThat(paymentStatus(booked)).isEqualTo("PAID");
+        assertThat(bookingStatus(booked)).isEqualTo("CONFIRMED");
+    }
+
+    @Test
+    void ac_03_06_aLatePaymentOfAnOrderThatRanOutOfTimeIsRefundedIfTheSlotWasTaken() throws Exception {
+        Booked late = book();
+        expire(late);
+        Booked other = book();
+
+        SANDBOX.payerPays(late.orderId());
+        notify(late.orderId()).andExpect(status().isOk());
+
+        awaitProcessed(2);
+        assertThat(bookingStatus(late)).isEqualTo("EXPIRED");
+        assertThat(jdbc.sql("SELECT reason FROM refund").query(String.class).list()).containsExactly("LATE_PAYMENT");
+        assertThat(bookingStatus(other)).isEqualTo("PENDING_PAYMENT");
+    }
+
+    /** The provider ends the order for running out of time, and says so. */
+    private void expire(Booked booked) throws Exception {
+        SANDBOX.orderExpires(booked.orderId());
+        notify(booked.orderId()).andExpect(status().isOk());
+        awaitProcessed(1);
+        assertThat(paymentStatus(booked)).isEqualTo("EXPIRED");
+        assertThat(bookingStatus(booked)).isEqualTo("EXPIRED");
+    }
+
+    @Test
     void anUnknownOrderIsAnsweredWith200AndNotAskedAgain() throws Exception {
         notify("ORDTST01NOBODY").andExpect(status().isOk());
 
@@ -258,6 +295,11 @@ class MercadoPagoWebhookTest extends IntegrationTest {
 
     private String bookingStatus(Booked booked) {
         return jdbc.sql("SELECT status FROM booking WHERE id = :id").param("id", booked.bookingId())
+                .query(String.class).single();
+    }
+
+    private String paymentStatus(Booked booked) {
+        return jdbc.sql("SELECT status FROM payment WHERE booking_id = :id").param("id", booked.bookingId())
                 .query(String.class).single();
     }
 

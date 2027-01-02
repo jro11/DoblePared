@@ -55,6 +55,10 @@ class StubbedSandbox implements ResponseDefinitionTransformerV2, AutoCloseable {
         finish(orderId, "failed", "rejected_by_issuer");
     }
 
+    synchronized void orderExpires(String orderId) {
+        finish(orderId, "canceled", "expired");
+    }
+
     /** What the panel of Mercado Pago does. */
     synchronized void refundFromThePanel(String orderId) {
         finish(orderId, "refunded", "refunded");
@@ -151,7 +155,11 @@ class StubbedSandbox implements ResponseDefinitionTransformerV2, AutoCloseable {
     private record Order(String id, String reference, String amount, String status, String detail, String request) {
 
         String json() {
-            return fill(status.equals("created") ? SandboxAnswers.CREATED : SandboxAnswers.FINISHED);
+            return fill(switch (status) {
+                case "created" -> SandboxAnswers.CREATED;
+                case "canceled" -> SandboxAnswers.EXPIRED;
+                default -> SandboxAnswers.FINISHED;
+            });
         }
 
         String fill(String template) {
