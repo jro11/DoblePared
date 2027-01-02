@@ -18,6 +18,7 @@ You may create and edit only these paths:
 - `backend/src/test/java/com/courtbooking/booking/internal/operations/**`
 - The classes directly in `backend/src/main/java/com/courtbooking/booking/internal/` and their tests, only to open to `operations` what it reuses and to add what is missing in `BookingStore`, `BookingLifecycle` and `BookingStatuses`. In Java a subpackage does not see the package-private classes of its parent. What online bookings do does not change, and no existing test changes
 - `backend/src/test/java/com/courtbooking/security/**`
+- `SlotCatalog`, `JpaSlotCatalog` and their tests in the module `club`, and the new record `OpeningWindow`, only to read the opening hours of one day for the agenda
 
 ## Do
 
