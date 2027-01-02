@@ -1,4 +1,79 @@
 {
   "title": "Agenda",
-  "heading": "Agenda del día"
+  "heading": "Agenda del día",
+  "loading": "Cargando agenda del día",
+  "errorTitle": "No pudimos cargar la agenda",
+  "errorDescription": "Revisá tu conexión o volvé a intentar en unos segundos.",
+  "dayControlsLabel": "Cambiar de día",
+  "previousDay": "Anterior",
+  "previousDayAria": "Día anterior",
+  "today": "Hoy",
+  "nextDay": "Siguiente",
+  "nextDayAria": "Día siguiente",
+  "pickDate": "Elegir fecha",
+  "keyboardHint": "Usá las flechas izquierda y derecha para cambiar de día.",
+  "dayChangedAnnouncement": "Agenda del {{date}}",
+  "summary": {
+    "one": "1 reserva",
+    "many": "{{count}} reservas",
+    "empty": "Sin reservas"
+  },
+  "closedBanner": "El club está cerrado este día. Podés ver reservas ya cargadas o cambiar de fecha.",
+  "emptyDayBanner": "No hay reservas para este día. Tocá cualquier horario libre para cargar una.",
+  "empty": {
+    "noCourtsTitle": "Todavía no hay canchas activas",
+    "noCourtsDescription": "Agregá o activá al menos una cancha desde Configuración para ver la agenda.",
+    "closedTitle": "El club está cerrado este día",
+    "closedDescription": "No hay horarios de apertura ni reservas cargadas para esta fecha.",
+    "noBookingsTitle": "No hay reservas para este día",
+    "noBookingsDescription": "Todos los horarios están libres en las canchas activas.",
+    "goToToday": "Ir a hoy"
+  },
+  "grid": {
+    "hourColumn": "Hora",
+    "gridLabel": "Grilla de canchas y horarios",
+    "nextDayTag": "+1d",
+    "outsideHours": "Fuera de horario",
+    "inactiveCourt": "Inactiva",
+    "indoor": "Techada",
+    "outdoor": "Descubierta",
+    "slotMinutes": "{{minutes}} min",
+    "nowLine": "Hora actual: {{time}}",
+    "emptySlotAria": "{{court}}, {{time}}, horario libre",
+    "emptySlotOutsideAria": "{{court}}, {{time}}, horario libre fuera de apertura"
+  },
+  "phone": {
+    "viewModeLabel": "Modo de vista de la agenda",
+    "byCourt": "Por cancha",
+    "upcoming": "Próximos",
+    "courtTabsLabel": "Elegir cancha",
+    "upcomingHeading": "Próximos turnos",
+    "earlierHeading": "Turnos anteriores",
+    "allDayHeading": "Turnos del día"
+  },
+  "kinds": {
+    "ONLINE": "Online",
+    "MANUAL": "Manual",
+    "RECURRING": "Turno fijo",
+    "BLOCK": "Bloqueo"
+  },
+  "status": {
+    "PENDING_PAYMENT": "Pagando",
+    "CONFIRMED": "Confirmada",
+    "COMPLETED": "Completada",
+    "NO_SHOW": "Ausente",
+    "CANCELLED": "Cancelada",
+    "EXPIRED": "Vencida"
+  },
+  "hold": {
+    "timeLeft": "quedan {{remaining}}",
+    "expiring": "Venciendo"
+  },
+  "legend": {
+    "label": "Referencias de estado",
+    "now": "Ahora"
+  },
+  "block": {
+    "defaultBlockTitle": "Bloqueo de cancha"
+  }
 }

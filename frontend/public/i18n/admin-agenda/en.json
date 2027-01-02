@@ -1,4 +1,79 @@
 {
   "title": "Agenda",
-  "heading": "Daily agenda"
+  "heading": "Daily agenda",
+  "loading": "Loading daily agenda",
+  "errorTitle": "We couldn't load the agenda",
+  "errorDescription": "Check your connection or try again in a few seconds.",
+  "dayControlsLabel": "Change day",
+  "previousDay": "Previous",
+  "previousDayAria": "Previous day",
+  "today": "Today",
+  "nextDay": "Next",
+  "nextDayAria": "Next day",
+  "pickDate": "Pick a date",
+  "keyboardHint": "Use the left and right arrow keys to change the day.",
+  "dayChangedAnnouncement": "Agenda for {{date}}",
+  "summary": {
+    "one": "1 booking",
+    "many": "{{count}} bookings",
+    "empty": "No bookings"
+  },
+  "closedBanner": "The club is closed this day. You can still view existing bookings or switch dates.",
+  "emptyDayBanner": "No bookings for this day yet. Select any free time slot to add one.",
+  "empty": {
+    "noCourtsTitle": "No active courts yet",
+    "noCourtsDescription": "Add or activate at least one court in Settings to use the agenda.",
+    "closedTitle": "The club is closed this day",
+    "closedDescription": "There are no opening hours or bookings scheduled for this date.",
+    "noBookingsTitle": "No bookings for this day",
+    "noBookingsDescription": "Every time slot is open across active courts.",
+    "goToToday": "Go to today"
+  },
+  "grid": {
+    "hourColumn": "Hour",
+    "gridLabel": "Courts and hours grid",
+    "nextDayTag": "+1d",
+    "outsideHours": "Outside hours",
+    "inactiveCourt": "Inactive",
+    "indoor": "Indoor",
+    "outdoor": "Outdoor",
+    "slotMinutes": "{{minutes}} min",
+    "nowLine": "Current time: {{time}}",
+    "emptySlotAria": "{{court}}, {{time}}, free time slot",
+    "emptySlotOutsideAria": "{{court}}, {{time}}, free time slot outside opening hours"
+  },
+  "phone": {
+    "viewModeLabel": "Agenda view mode",
+    "byCourt": "By court",
+    "upcoming": "Upcoming",
+    "courtTabsLabel": "Choose a court",
+    "upcomingHeading": "Upcoming bookings",
+    "earlierHeading": "Earlier bookings",
+    "allDayHeading": "Day bookings"
+  },
+  "kinds": {
+    "ONLINE": "Online",
+    "MANUAL": "Manual",
+    "RECURRING": "Recurring",
+    "BLOCK": "Block"
+  },
+  "status": {
+    "PENDING_PAYMENT": "Paying",
+    "CONFIRMED": "Confirmed",
+    "COMPLETED": "Completed",
+    "NO_SHOW": "No-show",
+    "CANCELLED": "Cancelled",
+    "EXPIRED": "Expired"
+  },
+  "hold": {
+    "timeLeft": "{{remaining}} left",
+    "expiring": "Expiring"
+  },
+  "legend": {
+    "label": "Status legend",
+    "now": "Now"
+  },
+  "block": {
+    "defaultBlockTitle": "Court block"
+  }
 }

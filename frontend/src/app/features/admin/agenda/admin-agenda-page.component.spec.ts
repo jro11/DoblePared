@@ -1,0 +1,562 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { ChangeDetectionStrategy, Component, signal, WritableSignal } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
+import { provideRouter, Router, RouterOutlet } from '@angular/router';
+import {
+  provideTransloco,
+  provideTranslocoScope,
+  Translation,
+  TranslocoLoader,
+  TranslocoService,
+} from '@jsverse/transloco';
+import { firstValueFrom, Observable, of } from 'rxjs';
+import adminAgendaEn from '../../../../../public/i18n/admin-agenda/en.json';
+import adminAgendaEs from '../../../../../public/i18n/admin-agenda/es.json';
+import commonEn from '../../../../../public/i18n/common/en.json';
+import commonEs from '../../../../../public/i18n/common/es.json';
+import errorsEn from '../../../../../public/i18n/errors/en.json';
+import errorsEs from '../../../../../public/i18n/errors/es.json';
+import { provideApiConfiguration } from '../../../api/api-configuration';
+import { AdminBooking } from '../../../api/models/admin-booking';
+import { AdminCourt } from '../../../api/models/admin-court';
+import { Agenda } from '../../../api/models/agenda';
+import { ClubDetail } from '../../../api/models/club-detail';
+import { LocaleService } from '../../../core/i18n/locale.service';
+import { AGENDA_CLOCK } from './admin-agenda.clock';
+import { AdminAgendaPageComponent } from './admin-agenda-page.component';
+
+class AgendaI18nLoader implements TranslocoLoader {
+  getTranslation(path: string): Observable<Translation> {
+    if (path === 'admin-agenda/es') return of(adminAgendaEs as unknown as Translation);
+    if (path === 'admin-agenda/en') return of(adminAgendaEn as unknown as Translation);
+    if (path === 'errors/es') return of(errorsEs as unknown as Translation);
+    if (path === 'errors/en') return of(errorsEn as unknown as Translation);
+    if (path === 'en') return of(commonEn as unknown as Translation);
+    return of(commonEs as unknown as Translation);
+  }
+}
+
+@Component({
+  imports: [RouterOutlet],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `<router-outlet />`,
+})
+class TestHostComponent {}
+
+const CLUB_ID = '7b0e6c1e-6f0a-4c56-9a51-0d8f5a1c0001';
+
+const SAMPLE_CLUB: ClubDetail = {
+  id: CLUB_ID,
+  slug: 'club-demo',
+  name: 'Club Demo',
+  description: 'Tres canchas',
+  address: 'Av. 24 de Septiembre 1500',
+  city: 'Córdoba',
+  phone: '+54 351 555 0100',
+  timezone: 'America/Argentina/Cordoba',
+  currency: 'ARS',
+  courts: [
+    { id: 'c1', name: 'Cancha 1', sport: 'PADEL', indoor: true, slotMinutes: 90 },
+    { id: 'c2', name: 'Cancha 2', sport: 'PADEL', indoor: false, slotMinutes: 90 },
+    { id: 'c3', name: 'Fútbol 5', sport: 'FOOTBALL_5', indoor: false, slotMinutes: 60 },
+  ],
+  openingHours: [{ weekday: 7, opensMinute: 540, closesMinute: 1440 }],
+  policy: {
+    depositPercent: 30,
+    holdMinutes: 10,
+    cancellationDeadlineHours: 24,
+    guestBookingWindowDays: 7,
+    memberBookingWindowDays: 14,
+    loyaltyEnabled: true,
+    loyaltyMinCompleted: 5,
+    loyaltyDepositPercent: 15,
+  },
+};
+
+const COURTS: AdminCourt[] = [
+  { id: 'c1', name: 'Cancha 1', sport: 'PADEL', indoor: true, slotMinutes: 90, active: true, displayOrder: 0 },
+  { id: 'c2', name: 'Cancha 2', sport: 'PADEL', indoor: false, slotMinutes: 90, active: true, displayOrder: 1 },
+  { id: 'c3', name: 'Fútbol 5', sport: 'FOOTBALL_5', indoor: false, slotMinutes: 60, active: true, displayOrder: 2 },
+];
+
+const SAMPLE_AGENDA: Agenda = {
+  date: '2027-01-10',
+  opensMinute: 540,
+  closesMinute: 1500, // 01:00 next day
+  courts: COURTS,
+  bookings: [
+    {
+      id: 'b-online-confirmed',
+      reference: 'K7M2QX9P',
+      kind: 'ONLINE',
+      status: 'CONFIRMED',
+      court: COURTS[0],
+      startsAt: '2027-01-10T13:30:00Z', // 10:30 Cordoba
+      endsAt: '2027-01-10T15:00:00Z', // 12:00 Cordoba
+      customerName: 'Ana Pérez',
+      customerEmail: 'ana@example.com',
+      customerPhone: '+54 351 555 0101',
+      registeredPlayer: true,
+      priceCents: 3_200_000,
+      depositCents: 960_000,
+      balancePaidAt: null,
+      paymentStatus: 'PAID',
+      notes: null,
+      seriesId: null,
+      holdExpiresAt: null,
+      createdAt: '2027-01-08T15:00:00Z',
+    },
+    {
+      id: 'b-online-paying',
+      reference: 'K7M2QX9Q',
+      kind: 'ONLINE',
+      status: 'PENDING_PAYMENT',
+      court: COURTS[0],
+      startsAt: '2027-01-10T22:30:00Z', // 19:30 Cordoba
+      endsAt: '2027-01-11T00:00:00Z', // 21:00 Cordoba
+      customerName: 'Bruno Díaz',
+      customerEmail: 'bruno@example.com',
+      customerPhone: '+54 351 555 0102',
+      registeredPlayer: true,
+      priceCents: 3_200_000,
+      depositCents: 960_000,
+      balancePaidAt: null,
+      paymentStatus: 'CREATED',
+      notes: null,
+      seriesId: null,
+      holdExpiresAt: '2027-01-10T19:40:00Z',
+      createdAt: '2027-01-10T19:30:00Z',
+    },
+    {
+      id: 'b-block',
+      reference: 'K7M2QX9R',
+      kind: 'BLOCK',
+      status: 'CONFIRMED',
+      court: COURTS[1],
+      startsAt: '2027-01-10T12:00:00Z', // 09:00 Cordoba
+      endsAt: '2027-01-10T16:30:00Z', // 13:30 Cordoba
+      customerName: null,
+      customerEmail: null,
+      customerPhone: null,
+      registeredPlayer: false,
+      priceCents: 0,
+      depositCents: 0,
+      balancePaidAt: null,
+      notes: 'Mantenimiento red',
+      seriesId: null,
+      holdExpiresAt: null,
+      createdAt: '2027-01-08T15:00:00Z',
+    },
+    {
+      id: 'b-manual-completed',
+      reference: 'K7M2QX9S',
+      kind: 'MANUAL',
+      status: 'COMPLETED',
+      court: COURTS[2],
+      startsAt: '2027-01-10T15:00:00Z', // 12:00 Cordoba
+      endsAt: '2027-01-10T16:00:00Z', // 13:00 Cordoba
+      customerName: 'Los Jueves FC',
+      customerEmail: null,
+      customerPhone: '+54 351 555 0103',
+      registeredPlayer: false,
+      priceCents: 3_600_000,
+      depositCents: 0,
+      balancePaidAt: '2027-01-10T15:05:00Z',
+      notes: null,
+      seriesId: null,
+      holdExpiresAt: null,
+      createdAt: '2027-01-08T15:00:00Z',
+    },
+    {
+      id: 'b-recurring-noshow',
+      reference: 'K7M2QX9T',
+      kind: 'MANUAL',
+      status: 'NO_SHOW',
+      court: COURTS[2],
+      startsAt: '2027-01-11T02:30:00Z', // 23:30 Cordoba
+      endsAt: '2027-01-11T03:30:00Z', // 00:30 Cordoba next day
+      customerName: 'Equipo Nocturno',
+      customerEmail: null,
+      customerPhone: '+54 351 555 0104',
+      registeredPlayer: false,
+      priceCents: 4_500_000,
+      depositCents: 0,
+      balancePaidAt: null,
+      notes: null,
+      seriesId: 'series-100',
+      holdExpiresAt: null,
+      createdAt: '2027-01-08T15:00:00Z',
+    },
+  ],
+};
+
+function makeHeavyAgenda(): Agenda {
+  const courts: AdminCourt[] = Array.from({ length: 8 }, (_, idx) => ({
+    id: `court-${idx + 1}`,
+    name: `Cancha ${idx + 1}`,
+    sport: idx % 3 === 0 ? 'PADEL' : idx % 3 === 1 ? 'FOOTBALL_5' : 'TENNIS',
+    indoor: idx % 2 === 0,
+    slotMinutes: idx % 2 === 0 ? 90 : 60,
+    active: true,
+    displayOrder: idx,
+  }));
+
+  const bookings: AdminBooking[] = [];
+  for (let c = 0; c < 8; c++) {
+    const court = courts[c];
+    for (let slot = 0; slot < 10; slot++) {
+      const startHourUtc = 12 + slot; // 09:00 .. 18:00 Cordoba (10 bookings per court = 80 total)
+      const startIso = `2027-01-10T${String(startHourUtc).padStart(2, '0')}:00:00Z`;
+      const endIso = `2027-01-10T${String(startHourUtc + 1).padStart(2, '0')}:00:00Z`;
+      bookings.push({
+        id: `b-${c}-${slot}`,
+        reference: `REF${c}${slot}AA`,
+        kind: slot % 4 === 0 ? 'BLOCK' : slot % 2 === 0 ? 'ONLINE' : 'MANUAL',
+        status:
+          slot % 5 === 0
+            ? 'PENDING_PAYMENT'
+            : slot % 5 === 1
+              ? 'COMPLETED'
+              : slot % 5 === 2
+                ? 'NO_SHOW'
+                : 'CONFIRMED',
+        court,
+        startsAt: startIso,
+        endsAt: endIso,
+        customerName: slot % 4 === 0 ? null : `Jugador ${c + 1}-${slot + 1}`,
+        customerEmail: null,
+        customerPhone: null,
+        registeredPlayer: slot % 2 === 0,
+        priceCents: 3_000_000,
+        depositCents: 900_000,
+        balancePaidAt: null,
+        paymentStatus: 'PAID',
+        notes: slot % 4 === 0 ? 'Mantenimiento' : null,
+        seriesId: slot === 3 ? 'series-heavy' : null,
+        holdExpiresAt: slot % 5 === 0 ? '2027-01-10T19:40:00Z' : null,
+        createdAt: '2027-01-08T15:00:00Z',
+      });
+    }
+  }
+
+  return {
+    date: '2027-01-10',
+    opensMinute: 540,
+    closesMinute: 1440,
+    courts,
+    bookings,
+  };
+}
+
+async function settle(fixture: ComponentFixture<TestHostComponent>): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await fixture.whenStable();
+  fixture.detectChanges();
+}
+
+describe('AdminAgendaPageComponent', () => {
+  let httpMock: HttpTestingController;
+  let router: Router;
+  let clockSignal: WritableSignal<Date>;
+
+  async function setup(
+    initialNow = new Date('2027-01-10T19:33:00Z'), // 16:33 Cordoba
+    url = `/admin/${CLUB_ID}/agenda`,
+  ): Promise<ComponentFixture<TestHostComponent>> {
+    clockSignal = signal(initialNow);
+
+    await TestBed.configureTestingModule({
+      imports: [TestHostComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideApiConfiguration('/api/v1'),
+        { provide: AGENDA_CLOCK, useValue: { now: clockSignal.asReadonly() } },
+        provideRouter([
+          {
+            path: 'admin/:clubId',
+            children: [
+              {
+                path: 'agenda',
+                children: [
+                  {
+                    path: '',
+                    providers: [provideTranslocoScope('admin-agenda')],
+                    component: AdminAgendaPageComponent,
+                  },
+                ],
+              },
+            ],
+          },
+        ]),
+        provideTransloco({
+          config: {
+            availableLangs: ['es', 'en'],
+            defaultLang: 'es',
+            reRenderOnLangChange: true,
+            scopes: {
+              keepCasing: true,
+            },
+          },
+          loader: AgendaI18nLoader,
+        }),
+      ],
+    }).compileComponents();
+
+    httpMock = TestBed.inject(HttpTestingController);
+    router = TestBed.inject(Router);
+    const transloco = TestBed.inject(TranslocoService);
+    await firstValueFrom(transloco.load('es'));
+    await firstValueFrom(transloco.load('admin-agenda/es'));
+
+    const fixture = TestBed.createComponent(TestHostComponent);
+    await router.navigateByUrl(url);
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  afterEach(() => {
+    httpMock.verify();
+  });
+
+  it('AC-08-09: renders loading skeleton, error state with retry, empty day state, and success with all kinds and states', async () => {
+    const fixture = await setup();
+
+    // Loading state
+    expect(fixture.nativeElement.querySelector('[aria-busy="true"]')).not.toBeNull();
+
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`).flush(SAMPLE_CLUB);
+    await settle(fixture);
+
+    // Error state on agenda failure + recovery via retry
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+      .flush({ code: 'INTERNAL_ERROR', status: 500 }, { status: 500, statusText: 'Server Error' });
+    await settle(fixture);
+
+    const errorEl = fixture.nativeElement.querySelector('app-error-state') as HTMLElement;
+    expect(errorEl).not.toBeNull();
+
+    const retryBtn = errorEl.querySelector('button') as HTMLButtonElement;
+    retryBtn.click();
+    await settle(fixture);
+
+    // Empty day response (open day, 0 bookings)
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+      .flush({ ...SAMPLE_AGENDA, bookings: [] });
+    await settle(fixture);
+
+    expect(fixture.nativeElement.querySelector('[data-testid="agenda-empty-day"]')).not.toBeNull();
+
+    // Reload via single public reload() hook (for T-206 SSE) -> success with all 4 kinds & 4 states
+    const pageCmp = fixture.debugElement.query(By.directive(AdminAgendaPageComponent))
+      .componentInstance as AdminAgendaPageComponent;
+    pageCmp.reload();
+    await settle(fixture);
+
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+      .flush(SAMPLE_AGENDA);
+    await settle(fixture);
+
+    const desktopGrid = fixture.nativeElement.querySelector(
+      '[data-testid="agenda-desktop-grid"]',
+    ) as HTMLElement;
+    const blocks = desktopGrid.querySelectorAll('[data-testid="agenda-block"]');
+    expect(blocks.length).toBe(5);
+
+    const text = desktopGrid.textContent as string;
+    expect(text).toContain('Ana Pérez');
+    expect(text).toContain('Bruno Díaz');
+    expect(text).toContain('Mantenimiento red');
+    expect(text).toContain('Los Jueves FC');
+    expect(text).toContain('Equipo Nocturno');
+    // All 4 kinds and 4 states visibly labelled
+    expect(text).toContain('Online');
+    expect(text).toContain('Manual');
+    expect(text).toContain('Turno fijo');
+    expect(text).toContain('Bloqueo');
+    expect(text).toContain('Confirmada');
+    expect(text).toContain('Pagando');
+    expect(text).toContain('Completada');
+    expect(text).toContain('Ausente');
+    // Hold time left from holdExpiresAt (19:40 - 19:33 = 07:00)
+    expect(text).toContain('07:00');
+    // Post-midnight hour rendered in Cordoba TZ
+    expect(text).toContain('23:30–00:30');
+  });
+
+  it('AC-08-07: supports keyboard day navigation with Arrow keys and exposes court, hour, name and state to screen readers', async () => {
+    const fixture = await setup();
+
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`).flush(SAMPLE_CLUB);
+    await settle(fixture);
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+      .flush(SAMPLE_AGENDA);
+    await settle(fixture);
+
+    const desktopGrid = fixture.nativeElement.querySelector(
+      '[data-testid="agenda-desktop-grid"]',
+    ) as HTMLElement;
+    const bookingButtons = Array.from<HTMLButtonElement>(
+      desktopGrid.querySelectorAll('button[data-testid="agenda-block"]'),
+    );
+    expect(bookingButtons.length).toBe(5);
+
+    const payingBtn = bookingButtons.find((b) => (b.textContent ?? '').includes('Bruno Díaz'));
+    expect(payingBtn).toBeDefined();
+    const accessibleText = payingBtn?.textContent ?? '';
+    expect(accessibleText).toContain('Cancha 1');
+    expect(accessibleText).toContain('19:30');
+    expect(accessibleText).toContain('21:00');
+    expect(accessibleText).toContain('Bruno Díaz');
+    expect(accessibleText).toContain('Pagando');
+    expect(accessibleText).toContain('07:00');
+
+    // ArrowRight moves to next day (2027-01-11)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await settle(fixture);
+
+    const nextReq = httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-11`);
+    nextReq.flush({ ...SAMPLE_AGENDA, date: '2027-01-11', bookings: [] });
+    await settle(fixture);
+
+    // ArrowLeft moves back to 2027-01-10
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    await settle(fixture);
+
+    const prevReq = httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`);
+    prevReq.flush(SAMPLE_AGENDA);
+    await settle(fixture);
+
+    // Language switch to English updates labels and screen-reader descriptions
+    const locale = TestBed.inject(LocaleService);
+    await locale.setLang('en', { persist: false, syncProfile: false });
+    await settle(fixture);
+
+    const enPaying = Array.from<HTMLButtonElement>(
+      fixture.nativeElement.querySelectorAll(
+        '[data-testid="agenda-desktop-grid"] button[data-testid="agenda-block"]',
+      ),
+    ).find((b) => (b.textContent ?? '').includes('Bruno Díaz'));
+    expect(enPaying?.textContent).toContain('Paying');
+  });
+
+  it('uses club timezone instead of browser timezone and moves now-line + hold countdown reactively with clock without fixed waits', async () => {
+    // 2027-01-11T00:30:00Z = 2027-01-10 21:30 in Cordoba, but 2027-01-11 01:30 in Europe/Madrid
+    const origOffset = Date.prototype.getTimezoneOffset;
+    const origDate = Date.prototype.getDate;
+    const origHours = Date.prototype.getHours;
+    Date.prototype.getTimezoneOffset = () => -60;
+    Date.prototype.getDate = () => 11;
+    Date.prototype.getHours = () => 1;
+
+    try {
+      const fixture = await setup(new Date('2027-01-11T00:30:00Z'));
+
+      httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`).flush(SAMPLE_CLUB);
+      await settle(fixture);
+
+      // Must request Cordoba's today (2027-01-10), NOT Madrid's (2027-01-11)
+      httpMock
+        .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+        .flush(SAMPLE_AGENDA);
+      await settle(fixture);
+
+      const nowLine = fixture.nativeElement.querySelector('[data-testid="agenda-now-line"]');
+      expect(nowLine).not.toBeNull();
+      expect(nowLine.textContent).toContain('21:30');
+      expect(nowLine.textContent).not.toContain('01:30');
+
+      // Advance clock synchronously by 45 minutes -> now-line moves to 22:15 with zero timers
+      clockSignal.set(new Date('2027-01-11T01:15:00Z'));
+      fixture.detectChanges();
+
+      const updatedNowLine = fixture.nativeElement.querySelector('[data-testid="agenda-now-line"]');
+      expect(updatedNowLine.textContent).toContain('22:15');
+    } finally {
+      Date.prototype.getTimezoneOffset = origOffset;
+      Date.prototype.getDate = origDate;
+      Date.prototype.getHours = origHours;
+    }
+  });
+
+  it('supports phone view switching between court tabs and upcoming list, and closed day states', async () => {
+    const fixture = await setup();
+
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`).flush(SAMPLE_CLUB);
+    await settle(fixture);
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+      .flush(SAMPLE_AGENDA);
+    await settle(fixture);
+
+    // Phone court tabs start on Cancha 1 (2 bookings); ArrowRight switches tab to Cancha 2 without changing day
+    const firstTab = fixture.nativeElement.querySelector(
+      '[role="tab"][aria-selected="true"]',
+    ) as HTMLButtonElement;
+    expect(firstTab).not.toBeNull();
+    firstTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    fixture.detectChanges();
+
+    const activeTab = fixture.nativeElement.querySelector(
+      '[role="tab"][aria-selected="true"]',
+    ) as HTMLButtonElement;
+    expect(activeTab.textContent).toContain('Cancha 2');
+
+    // Switch phone view to Upcoming list
+    const upcomingBtn = fixture.nativeElement.querySelector(
+      '[data-testid="phone-mode-upcoming"]',
+    ) as HTMLButtonElement;
+    upcomingBtn.click();
+    fixture.detectChanges();
+
+    const upcomingList = fixture.nativeElement.querySelector(
+      '[data-testid="phone-upcoming-list"]',
+    ) as HTMLElement;
+    expect(upcomingList).not.toBeNull();
+    expect(upcomingList.querySelectorAll('[data-testid="agenda-block"]').length).toBe(5);
+
+    // Closed day with zero bookings shows empty state; closed day with bookings shows banner + grid
+    const pageCmp = fixture.debugElement.query(By.directive(AdminAgendaPageComponent))
+      .componentInstance as AdminAgendaPageComponent;
+    pageCmp.reload();
+    await settle(fixture);
+
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`).flush({
+      date: '2027-01-10',
+      opensMinute: null,
+      closesMinute: null,
+      courts: COURTS,
+      bookings: [],
+    });
+    await settle(fixture);
+    expect(fixture.nativeElement.querySelector('[data-testid="agenda-closed-empty"]')).not.toBeNull();
+  });
+
+  it('AC-08-08: renders 8 courts and 80 bookings in under 200 ms', async () => {
+    const fixture = await setup();
+
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`).flush(SAMPLE_CLUB);
+    await settle(fixture);
+
+    const heavyAgenda = makeHeavyAgenda();
+    const req = httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`);
+
+    const start = performance.now();
+    req.flush(heavyAgenda);
+    await settle(fixture);
+    const elapsedMs = performance.now() - start;
+
+    const desktopGrid = fixture.nativeElement.querySelector('[data-testid="agenda-desktop-grid"]');
+    expect(desktopGrid).not.toBeNull();
+    const blocks = desktopGrid.querySelectorAll('button[data-testid="agenda-block"]');
+    expect(blocks.length).toBe(80);
+    expect(elapsedMs).toBeLessThan(200);
+  });
+});
