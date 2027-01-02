@@ -17,6 +17,16 @@ export default async function adminAgenda({ page, api, shot, expect, lang, width
     },
   }[lang];
 
+  // Fix browser clock to 21:55 in the club's timezone (Cordoba) on today's date so the
+  // "now" indicator is well below the fold and predictable regardless of host or browser TZ.
+  const todayCordoba = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Argentina/Cordoba',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  await page.clock.setFixedTime(new Date(`${todayCordoba}T21:55:00-03:00`));
+
   // Authenticate as the seeded club owner (owner@example.com)
   await api('POST', '/auth/login', {
     data: { email: 'owner@example.com', password: 'demo-password' },
@@ -35,12 +45,85 @@ export default async function adminAgenda({ page, api, shot, expect, lang, width
 
   await expect(page.getByRole('heading', { level: 1, name: texts.agendaHeading })).toBeVisible();
 
-  // Move to tomorrow so every daytime slot is free and predictable regardless of local hour
-  await page.getByRole('button', { name: lang === 'en' ? 'Next day' : 'Día siguiente' }).click();
-
   const scope = page.locator(
     width < 768 ? '[data-testid="agenda-phone-view"]' : '[data-testid="agenda-desktop-grid"]',
   );
+  const pill = scope.locator(
+    width < 768 ? '[data-testid="agenda-phone-now-pill"]' : '[data-testid="agenda-now-pill"]',
+  );
+  const bar = scope.locator(
+    width < 768
+      ? '[data-testid="agenda-phone-now-bar"], [data-testid="agenda-phone-now-line"] + div .bg-ball'
+      : '[data-testid="agenda-now-bar"], [data-testid="agenda-now-line"] + div .bg-ball',
+  );
+  await expect(pill).toBeVisible();
+  await expect(pill).toHaveText('21:55');
+  await expect(bar).toBeVisible();
+
+  const measureNow = () =>
+    page.evaluate(
+      ({ isPhone }) => {
+        const root = document.querySelector(
+          isPhone ? '[data-testid="agenda-phone-view"]' : '[data-testid="agenda-desktop-grid"]',
+        );
+        const pillEl = root?.querySelector(
+          isPhone ? '[data-testid="agenda-phone-now-pill"]' : '[data-testid="agenda-now-pill"]',
+        );
+        const barEl = root?.querySelector(
+          isPhone
+            ? '[data-testid="agenda-phone-now-bar"], [data-testid="agenda-phone-now-line"] + div .bg-ball'
+            : '[data-testid="agenda-now-bar"], [data-testid="agenda-now-line"] + div .bg-ball',
+        );
+        if (!pillEl || !barEl) {
+          return null;
+        }
+        const pr = pillEl.getBoundingClientRect();
+        const br = barEl.getBoundingClientRect();
+        const pillCenterY = pr.top + pr.height / 2;
+        const barCenterY = br.top + br.height / 2;
+        return {
+          scrollY: window.scrollY,
+          innerHeight: window.innerHeight,
+          pillTop: pr.top,
+          pillCenterY,
+          barTop: br.top,
+          barBottom: br.bottom,
+          barCenterY,
+          diffY: Math.abs(pillCenterY - barCenterY),
+        };
+      },
+      { isPhone: width < 768 },
+    );
+
+  // Verify the agenda auto-scrolled so the "now" bar is in the viewport
+  await expect
+    .poll(async () => {
+      const m = await measureNow();
+      return Boolean(
+        m && m.scrollY > 100 && m.barTop >= 0 && m.barBottom <= m.innerHeight,
+      );
+    })
+    .toBe(true);
+
+  const afterScroll = await measureNow();
+  expect(
+    afterScroll.diffY,
+    `Now pill center (${afterScroll.pillCenterY}) must match bar center (${afterScroll.barCenterY}) after auto-scroll`,
+  ).toBeLessThanOrEqual(2);
+  await shot('agenda-today-now');
+
+  // Verify alignment also holds when scrolled to the top of the page (catches sticky+top:% bug)
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  const atTop = await measureNow();
+  expect(
+    atTop.diffY,
+    `Now pill center (${atTop.pillCenterY}) must match bar center (${atTop.barCenterY}) at scrollY=0`,
+  ).toBeLessThanOrEqual(2);
+
+  // Move to tomorrow so every daytime slot is free and predictable regardless of local hour
+  await page.getByRole('button', { name: lang === 'en' ? 'Next day' : 'Día siguiente' }).click();
+
   const freeSlot = scope.locator('button[data-testid="agenda-empty-slot"]').first();
   await expect(freeSlot).toBeVisible();
   await freeSlot.click();
