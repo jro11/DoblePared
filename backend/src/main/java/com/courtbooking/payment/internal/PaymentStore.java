@@ -230,6 +230,27 @@ class PaymentStore implements FakeOrderLookup {
     }
 
     /**
+     * A refund that already happened and that we did not ask for. Empty when the payment already has
+     * a refund.
+     */
+    Optional<UUID> recordProviderPanelRefund(UUID paymentId, long amountCents, Instant now) {
+        return jdbc.sql("""
+                        INSERT INTO refund (id, payment_id, amount_cents, reason, status, next_attempt_at,
+                            created_at, completed_at)
+                        VALUES (:id, :paymentId, :amount, :reason, 'SUCCEEDED', :now, :now, :now)
+                        ON CONFLICT (payment_id) DO NOTHING
+                        RETURNING id
+                        """)
+                .param("id", Ids.next())
+                .param("paymentId", paymentId)
+                .param("amount", amountCents)
+                .param("reason", RefundReason.PROVIDER_PANEL.name())
+                .param("now", utc(now))
+                .query(UUID.class)
+                .optional();
+    }
+
+    /**
      * Counts an attempt and moves the next one to {@code leaseUntil}, before the
      * provider is called. Until then no other process takes the refund, and if this one
      * dies the refund is sent again with the same id.

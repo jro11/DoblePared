@@ -6,6 +6,7 @@ import com.courtbooking.payment.PaymentChargedBack;
 import com.courtbooking.payment.PaymentRejected;
 import com.courtbooking.payment.RefundReason;
 import com.courtbooking.payment.RefundSucceeded;
+import com.courtbooking.payment.RefundedFromProviderPanel;
 import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
@@ -123,11 +124,13 @@ public class PaymentProcessor {
                 }
             }
             case REFUNDED -> {
-                if (open || unpaid || current == PaymentStatus.PAID) {
-                    // Whoever refunded it: our job, whose answer got lost, or the provider's panel.
-                    if (current != PaymentStatus.PAID) {
-                        store.setStatus(payment.id(), PaymentStatus.REFUNDED, clock.instant());
+                if (current == PaymentStatus.PAID) {
+                    // Our job, whose answer got lost, if there is a refund of ours; if not, the panel.
+                    if (!refundedFromProviderPanel(payment)) {
+                        refundCompleted(payment);
                     }
+                } else if (open || unpaid) {
+                    store.setStatus(payment.id(), PaymentStatus.REFUNDED, clock.instant());
                     refundCompleted(payment);
                     if (open) {
                         events.publishEvent(new PaymentRejected(payment.bookingId()));
@@ -145,6 +148,21 @@ public class PaymentProcessor {
             case UNKNOWN -> log.warn("Payment {}: unknown provider status '{}', nothing changes",
                     payment.id(), order.providerStatus());
         }
+    }
+
+    /**
+     * The money of a paid payment went back and we had not asked for it: the refund is recorded, so
+     * nobody pays it again, and the booking is left as it is (spec 04). False when there is a refund
+     * of ours. The lock of the payment makes the two cases exclusive, also against a cancellation.
+     */
+    private boolean refundedFromProviderPanel(PaymentRow payment) {
+        Optional<UUID> recorded = store.recordProviderPanelRefund(payment.id(), payment.amountCents(),
+                clock.instant());
+        recorded.ifPresent(refundId -> {
+            store.setStatus(payment.id(), PaymentStatus.REFUNDED, clock.instant());
+            events.publishEvent(new RefundedFromProviderPanel(refundId, payment.bookingId(), payment.amountCents()));
+        });
+        return recorded.isPresent();
     }
 
     private void approve(PaymentRow payment, ProviderOrder order) {
