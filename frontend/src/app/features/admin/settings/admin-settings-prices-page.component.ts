@@ -545,8 +545,8 @@ const DEFAULT_FORM_MODEL: PriceRuleFormModel = {
                     (keydown)="onPreviewTabKeydown($event, day.weekday)"
                     [class]="
                       selectedPreviewWeekday() === day.weekday
-                        ? 'min-h-[2.75rem] flex-1 min-w-[2.75rem] rounded-[var(--radius-ui)] border-2 border-ink bg-ink px-2 text-small font-bold text-surface'
-                        : 'min-h-[2.75rem] flex-1 min-w-[2.75rem] rounded-[var(--radius-ui)] border border-control bg-surface px-2 text-small font-semibold text-ink hover:bg-taken'
+                        ? 'min-h-[2.75rem] min-w-[2.75rem] rounded-[var(--radius-ui)] border-2 border-ink bg-ink px-2.5 text-small font-bold text-surface'
+                        : 'min-h-[2.75rem] min-w-[2.75rem] rounded-[var(--radius-ui)] border border-control bg-surface px-2.5 text-small font-semibold text-ink hover:bg-taken'
                     "
                   >
                     {{ 'admin-settings.weekdays.short.' + day.weekday | transloco }}

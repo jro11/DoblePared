@@ -158,10 +158,10 @@ function serializeRows(rows: readonly OpeningDayRow[]): string {
               <ul class="flex flex-col divide-y divide-line">
                 @for (row of rows(); track row.weekday) {
                   <li
-                    class="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 lg:flex-row lg:items-start lg:justify-between"
+                    class="flex flex-col gap-3 py-4 first:pt-0 last:pb-0"
                     [attr.data-testid]="'hours-row-' + row.weekday"
                   >
-                    <div class="flex min-w-0 flex-wrap items-center justify-between gap-3 lg:w-52 lg:shrink-0">
+                    <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
                       <span class="text-body font-bold text-ink">
                         {{ 'admin-settings.weekdays.full.' + row.weekday | transloco }}
                       </span>
@@ -179,8 +179,8 @@ function serializeRows(rows: readonly OpeningDayRow[]): string {
                     </div>
 
                     @if (row.open) {
-                      <div class="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-start">
-                        <div class="min-w-0 flex-1">
+                      <div class="grid min-w-0 grid-cols-1 items-start gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+                        <div class="min-w-0">
                           <app-field [label]="'admin-settings.hours.from' | transloco">
                             <app-select
                               [options]="openTimeOptions(row.opensMinute)"
@@ -191,7 +191,7 @@ function serializeRows(rows: readonly OpeningDayRow[]): string {
                           </app-field>
                         </div>
 
-                        <div class="min-w-0 flex-1">
+                        <div class="min-w-0">
                           <app-field
                             [label]="'admin-settings.hours.to' | transloco"
                             [error]="dayRangeError(row)"
@@ -205,7 +205,7 @@ function serializeRows(rows: readonly OpeningDayRow[]): string {
                           </app-field>
                         </div>
 
-                        <div class="shrink-0 sm:pt-6">
+                        <div class="min-w-0 max-w-full xl:pt-6">
                           <app-button
                             variant="secondary"
                             size="sm"
