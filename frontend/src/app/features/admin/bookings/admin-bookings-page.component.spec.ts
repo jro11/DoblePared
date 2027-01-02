@@ -214,4 +214,133 @@ describe('AdminBookingsPageComponent', () => {
 
     expect(fixture.nativeElement.querySelector('app-empty-state')).not.toBeNull();
   });
+
+  it('hides balance on CANCELLED/EXPIRED in detail drawer, handles invalid date range without saying Sin resultados, resets page on status filter, ignores stale responses, and redirects out-of-range page', async () => {
+    const fixture = await setup(`/admin/${CLUB_ID}/reservas?page=2`);
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`).flush(SAMPLE_CLUB);
+    await settle(fixture);
+
+    // Initial page=2 with CANCELLED and EXPIRED bookings (balance 2.24M must be hidden on both)
+    httpMock
+      .expectOne(
+        (req) =>
+          req.url === `/api/v1/admin/clubs/${CLUB_ID}/bookings` && req.params.get('page') === '2',
+      )
+      .flush({
+        page: 2,
+        size: 20,
+        totalItems: 50,
+        items: [
+          { ...SAMPLE_PAGE.items[0], status: 'CANCELLED', cancelledBy: 'CLUB' },
+          { ...SAMPLE_PAGE.items[0], id: 'b-expired', status: 'EXPIRED' },
+        ],
+      });
+    await settle(fixture);
+
+    // Point 6: open detail drawer on CANCELLED and EXPIRED bookings -> must NOT show Saldo en el club / Pendiente en el club
+    const detailBtns = fixture.nativeElement.querySelectorAll(
+      '[data-testid="booking-row-detail-btn"] button',
+    ) as NodeListOf<HTMLButtonElement>;
+    detailBtns[0].click();
+    await settle(fixture);
+    const cancelledDrawer = fixture.nativeElement.querySelector(
+      '[data-testid="booking-detail-drawer"]',
+    ) as HTMLElement;
+    expect(cancelledDrawer.textContent).not.toContain('Saldo en el club');
+    expect(cancelledDrawer.textContent).not.toContain('Pendiente en el club');
+    (
+      cancelledDrawer
+        .closest('[role="dialog"]')
+        ?.querySelector('button[aria-label="Cerrar"]') as HTMLButtonElement
+    ).click();
+    await settle(fixture);
+
+    detailBtns[1].click();
+    await settle(fixture);
+    const expiredDrawer = fixture.nativeElement.querySelector(
+      '[data-testid="booking-detail-drawer"]',
+    ) as HTMLElement;
+    expect(expiredDrawer.textContent).not.toContain('Saldo en el club');
+    expect(expiredDrawer.textContent).not.toContain('Pendiente en el club');
+    (
+      expiredDrawer
+        .closest('[role="dialog"]')
+        ?.querySelector('button[aria-label="Cerrar"]') as HTMLButtonElement
+    ).click();
+    await settle(fixture);
+
+    // Point 11.3: toggling a status filter from page=2 must reset page to 0
+    const confirmedChip = fixture.nativeElement.querySelector(
+      '[data-testid="status-filter-CONFIRMED"]',
+    ) as HTMLButtonElement;
+    confirmedChip.click();
+    await settle(fixture);
+
+    expect(router.url).not.toContain('page=2');
+    const req1 = httpMock.expectOne(
+      (req) =>
+        req.url === `/api/v1/admin/clubs/${CLUB_ID}/bookings` &&
+        req.params.get('page') === '0' &&
+        req.params.getAll('status')?.includes('CONFIRMED') === true,
+    );
+
+    // Point 11.4: fire a newer search before req1 resolves; late req1 must NOT overwrite req2
+    const searchInput = fixture.nativeElement.querySelector(
+      '[data-testid="bookings-search-input"]',
+    ) as HTMLInputElement;
+    searchInput.value = 'Bruno';
+    searchInput.dispatchEvent(new Event('input'));
+    (fixture.nativeElement.querySelector('[data-testid="bookings-search-submit"] button') as HTMLButtonElement).click();
+    await settle(fixture);
+
+    const req2 = httpMock.expectOne(
+      (req) =>
+        req.url === `/api/v1/admin/clubs/${CLUB_ID}/bookings` && req.params.get('q') === 'Bruno',
+    );
+    req2.flush({
+      page: 0,
+      size: 20,
+      totalItems: 1,
+      items: [{ ...SAMPLE_PAGE.items[0], id: 'b-bruno', customerName: 'Bruno Nuevo' }],
+    });
+    await settle(fixture);
+    req1.flush({
+      page: 0,
+      size: 20,
+      totalItems: 1,
+      items: [{ ...SAMPLE_PAGE.items[0], id: 'b-stale', customerName: 'Ana Vieja' }],
+    });
+    await settle(fixture);
+
+    expect(fixture.nativeElement.textContent).toContain('Bruno Nuevo');
+    expect(fixture.nativeElement.textContent).not.toContain('Ana Vieja');
+
+    // Point 8: setting Hasta before Desde shows validation error and does NOT say "Sin resultados"
+    await router.navigateByUrl(`/admin/${CLUB_ID}/reservas?from=2027-01-20&to=2027-01-10`);
+    await settle(fixture);
+    expect(fixture.nativeElement.textContent).toContain('La fecha Hasta debe ser igual o posterior');
+    expect(fixture.nativeElement.textContent).not.toContain('Sin resultados');
+    expect(fixture.nativeElement.querySelector('[data-testid="bookings-empty"]')).toBeNull();
+
+    // Point 9: ?page=99 when totalItems=50 redirects to last page (page=2) instead of empty state
+    await router.navigateByUrl(`/admin/${CLUB_ID}/reservas?page=99`);
+    await settle(fixture);
+    httpMock
+      .expectOne(
+        (req) =>
+          req.url === `/api/v1/admin/clubs/${CLUB_ID}/bookings` && req.params.get('page') === '99',
+      )
+      .flush({ page: 99, size: 20, totalItems: 50, items: [] });
+    await settle(fixture);
+
+    expect(router.url).toContain('page=2');
+    httpMock
+      .expectOne(
+        (req) =>
+          req.url === `/api/v1/admin/clubs/${CLUB_ID}/bookings` && req.params.get('page') === '2',
+      )
+      .flush({ page: 2, size: 20, totalItems: 50, items: SAMPLE_PAGE.items });
+    await settle(fixture);
+    expect(fixture.nativeElement.textContent).toContain('Ana Pérez');
+  });
 });

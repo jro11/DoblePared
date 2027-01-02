@@ -1,10 +1,14 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
+  ElementRef,
   inject,
+  Injector,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -80,8 +84,14 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
       >
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <h1 class="text-title text-ink">{{ 'admin-bookings.heading' | transloco }}</h1>
-            @if (state() === 'success') {
+            <h1
+              #pageHeading
+              tabindex="-1"
+              class="text-title text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+            >
+              {{ 'admin-bookings.heading' | transloco }}
+            </h1>
+            @if (state() === 'success' && dateRangeValid()) {
               <span class="text-small font-semibold text-muted tabular-nums" data-testid="bookings-count">
                 @if (totalItems() === 0) {
                   {{ 'admin-bookings.resultsCount.empty' | transloco }}
@@ -111,7 +121,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
           novalidate
           (submit)="onSearchSubmit($event)"
         >
-          <div class="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
+          <div class="grid grid-cols-1 gap-3 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-start">
             <app-field [label]="'admin-bookings.searchLabel' | transloco">
               <input
                 type="search"
@@ -149,7 +159,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
               />
             </app-field>
 
-            <div class="flex items-end">
+            <div class="flex items-start md:pt-[1.625rem]">
               <app-button variant="primary" size="sm" type="submit" data-testid="bookings-search-submit">
                 {{ 'admin-bookings.searchAction' | transloco }}
               </app-button>
@@ -211,7 +221,8 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
         }
 
         @case ('success') {
-          @if (items().length === 0) {
+          @if (dateRangeValid()) {
+            @if (items().length === 0) {
             <app-empty-state
               [showPlan]="false"
               data-testid="bookings-empty"
@@ -398,6 +409,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
               </div>
             </div>
           }
+          }
         }
       }
 
@@ -420,7 +432,10 @@ export class AdminBookingsPageComponent {
   private readonly locale = inject(LocaleService);
   private readonly transloco = inject(TranslocoService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   private readonly i18nEvent = toSignal(this.transloco.events$);
+
+  private readonly pageHeading = viewChild<ElementRef<HTMLElement>>('pageHeading');
 
   protected readonly statusOptions = BOOKING_STATUS_FILTERS;
   protected readonly pageSize = DEFAULT_BOOKINGS_PAGE_SIZE;
@@ -619,6 +634,14 @@ export class AdminBookingsPageComponent {
     this.selectedBookingId.set(null);
     this.selectedBookingFallback.set(null);
     this.reload();
+    afterNextRender(
+      () => {
+        queueMicrotask(() => {
+          this.pageHeading()?.nativeElement.focus();
+        });
+      },
+      { injector: this.injector },
+    );
   }
 
   private navigateWithFilters(next: BookingsFilterState): void {
@@ -689,6 +712,17 @@ export class AdminBookingsPageComponent {
       });
       if (seq !== this.requestSeq) {
         return;
+      }
+      const effectiveSize = Math.max(1, response.size || this.pageSize);
+      if (response.items.length === 0 && response.totalItems > 0 && filters.page > 0) {
+        const lastPage = Math.max(0, Math.ceil(response.totalItems / effectiveSize) - 1);
+        if (filters.page > lastPage) {
+          this.navigateWithFilters({
+            ...filters,
+            page: lastPage,
+          });
+          return;
+        }
       }
       this.pageData.set(response);
       this.loadState.set('success');
