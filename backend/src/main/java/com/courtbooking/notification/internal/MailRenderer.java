@@ -83,7 +83,6 @@ class MailRenderer {
                 msg.getProperty(prefix + ".title"),
                 HEADER_COURT,
                 null,
-                BadgeTone.BALL,
                 fmt(msg, prefix + ".lead", str(model, "fullName", "")),
                 null,
                 NoticeTone.INFO,
@@ -114,7 +113,6 @@ class MailRenderer {
                 msg.getProperty("booking-confirmed.title"),
                 HEADER_COURT,
                 msg.getProperty("booking-confirmed.badge"),
-                BadgeTone.BALL,
                 fmt(msg, "booking-confirmed.lead", str(model, "customerName", "")),
                 null,
                 NoticeTone.INFO,
@@ -135,7 +133,6 @@ class MailRenderer {
                 msg.getProperty("booking-link.title"),
                 HEADER_COURT,
                 null,
-                BadgeTone.BALL,
                 fmt(msg, "booking-link.lead", str(model, "customerName", "")),
                 null,
                 NoticeTone.INFO,
@@ -146,6 +143,7 @@ class MailRenderer {
     }
 
     private EmailSpec buildBookingReminder(Properties msg, Map<String, Object> model) {
+        String day = str(model, "dayFormatted", str(model, "dateTimeFormatted", ""));
         List<DetailRow> details = List.of(
                 DetailRow.plain(msg.getProperty("label.reference"), str(model, "reference", "")),
                 DetailRow.plain(msg.getProperty("label.court"), str(model, "courtName", "")),
@@ -157,12 +155,11 @@ class MailRenderer {
                         str(model, "mapsUrl", "")),
                 DetailRow.plain(msg.getProperty("label.balance"), str(model, "balanceFormatted", "")));
         return new EmailSpec(
-                fmt(msg, "booking-reminder.subject", str(model, "clubName", "")),
-                msg.getProperty("booking-reminder.title"),
+                fmt(msg, "booking-reminder.subject", day, str(model, "clubName", "")),
+                fmt(msg, "booking-reminder.title", day),
                 HEADER_COURT,
                 msg.getProperty("booking-reminder.badge"),
-                BadgeTone.BALL,
-                fmt(msg, "booking-reminder.lead", str(model, "customerName", ""), str(model, "clubName", "")),
+                fmt(msg, "booking-reminder.lead", str(model, "customerName", ""), day, str(model, "clubName", "")),
                 null,
                 NoticeTone.INFO,
                 details,
@@ -174,10 +171,20 @@ class MailRenderer {
     private EmailSpec buildBookingCancelled(Properties msg, Map<String, Object> model) {
         boolean byClub = "CLUB".equalsIgnoreCase(str(model, "cancelledBy", ""));
         boolean refunded = Boolean.TRUE.equals(model.get("refunded"));
+        boolean alreadyRefunded = Boolean.TRUE.equals(model.get("alreadyRefunded"));
         String leadKey = byClub ? "booking-cancelled.lead.club" : "booking-cancelled.lead.customer";
-        String notice = refunded
-                ? fmt(msg, "booking-cancelled.notice.refund", str(model, "depositFormatted", ""))
-                : msg.getProperty("booking-cancelled.notice.noRefund");
+        String notice;
+        NoticeTone noticeTone;
+        if (alreadyRefunded) {
+            notice = fmt(msg, "booking-cancelled.notice.alreadyRefunded", str(model, "depositFormatted", ""));
+            noticeTone = NoticeTone.INFO;
+        } else if (refunded) {
+            notice = fmt(msg, "booking-cancelled.notice.refund", str(model, "depositFormatted", ""));
+            noticeTone = NoticeTone.INFO;
+        } else {
+            notice = msg.getProperty("booking-cancelled.notice.noRefund");
+            noticeTone = NoticeTone.WARN;
+        }
         List<DetailRow> details = List.of(
                 DetailRow.plain(msg.getProperty("label.reference"), str(model, "reference", "")),
                 DetailRow.plain(msg.getProperty("label.club"), str(model, "clubName", "")),
@@ -188,10 +195,9 @@ class MailRenderer {
                 msg.getProperty("booking-cancelled.title"),
                 HEADER_INK,
                 null,
-                BadgeTone.BALL,
                 fmt(msg, leadKey, str(model, "customerName", ""), str(model, "clubName", "")),
                 notice,
-                refunded ? NoticeTone.INFO : NoticeTone.WARN,
+                noticeTone,
                 details,
                 msg.getProperty("booking-cancelled.cta"),
                 str(model, "clubUrl", ""),
@@ -209,7 +215,6 @@ class MailRenderer {
                 msg.getProperty("late-payment-refunded.title"),
                 HEADER_INK,
                 msg.getProperty("booking-late.badge"),
-                BadgeTone.BALL,
                 fmt(msg, "late-payment-refunded.lead", str(model, "customerName", "")),
                 fmt(msg, "late-payment-refunded.notice", str(model, "depositFormatted", "")),
                 NoticeTone.WARN,
@@ -221,6 +226,7 @@ class MailRenderer {
 
     private EmailSpec buildRefundSucceeded(Properties msg, Map<String, Object> model) {
         boolean fromPanel = Boolean.TRUE.equals(model.get("fromProviderPanel"));
+        boolean bookingCancelled = Boolean.TRUE.equals(model.get("bookingCancelled"));
         String amount = str(model, "amountFormatted", str(model, "depositFormatted", ""));
         String clubPhone = str(model, "clubPhone", "");
         String lead = fromPanel
@@ -229,10 +235,16 @@ class MailRenderer {
                 : fmt(msg, "refund-succeeded.lead.normal", str(model, "customerName", ""), amount,
                         str(model, "reference", ""), str(model, "clubName", ""));
         String notice = null;
+        NoticeTone noticeTone = NoticeTone.WARN;
         if (fromPanel) {
-            notice = clubPhone.isBlank()
-                    ? msg.getProperty("refund-succeeded.notice.panelNoPhone")
-                    : fmt(msg, "refund-succeeded.notice.panel", clubPhone);
+            if (bookingCancelled) {
+                notice = msg.getProperty("refund-succeeded.notice.panelCancelled");
+                noticeTone = NoticeTone.INFO;
+            } else {
+                notice = clubPhone.isBlank()
+                        ? msg.getProperty("refund-succeeded.notice.panelNoPhone")
+                        : fmt(msg, "refund-succeeded.notice.panel", clubPhone);
+            }
         }
         List<DetailRow> details = new ArrayList<>();
         details.add(DetailRow.plain(msg.getProperty("label.reference"), str(model, "reference", "")));
@@ -240,7 +252,7 @@ class MailRenderer {
         details.add(DetailRow.plain(msg.getProperty("label.court"), str(model, "courtName", "")));
         details.add(DetailRow.plain(msg.getProperty("label.when"), str(model, "dateTimeFormatted", "")));
         details.add(DetailRow.plain(msg.getProperty("label.refund"), amount));
-        if (fromPanel && !clubPhone.isBlank()) {
+        if (fromPanel && !bookingCancelled && !clubPhone.isBlank()) {
             details.add(DetailRow.plain(msg.getProperty("label.clubPhone"), clubPhone));
         }
         return new EmailSpec(
@@ -248,10 +260,9 @@ class MailRenderer {
                 msg.getProperty("refund-succeeded.title"),
                 HEADER_TURF,
                 msg.getProperty("refund-succeeded.badge"),
-                BadgeTone.BALL,
                 lead,
                 notice,
-                NoticeTone.WARN,
+                noticeTone,
                 details,
                 msg.getProperty("refund-succeeded.cta"),
                 str(model, "manageUrl", ""),
@@ -276,7 +287,6 @@ class MailRenderer {
                 msg.getProperty("club-new-booking.title"),
                 HEADER_INK,
                 msg.getProperty("club-new-booking.badge"),
-                BadgeTone.BALL,
                 fmt(msg, "club-new-booking.lead", str(model, "ownerName", ""), str(model, "clubName", "")),
                 null,
                 NoticeTone.INFO,
@@ -288,6 +298,7 @@ class MailRenderer {
 
     private EmailSpec buildClubAttention(Properties msg, Map<String, Object> model) {
         String reason = str(model, "reason", "REFUND_FAILED");
+        boolean bookingCancelled = Boolean.TRUE.equals(model.get("bookingCancelled"));
         String suffix = switch (reason) {
             case "CHARGEBACK" -> "chargeback";
             case "PROVIDER_PANEL_REFUND" -> "providerPanel";
@@ -295,23 +306,36 @@ class MailRenderer {
         };
         String headerBg = "PROVIDER_PANEL_REFUND".equals(reason) ? HEADER_INK : HEADER_DANGER;
         String amount = str(model, "amountFormatted", str(model, "depositFormatted", ""));
+        String amountLabel = "CHARGEBACK".equals(reason)
+                ? msg.getProperty("label.deposit")
+                : msg.getProperty("label.refund");
+
+        String badgeKey = "PROVIDER_PANEL_REFUND".equals(reason) && bookingCancelled
+                ? "club-attention.badge.providerPanelCancelled"
+                : "club-attention.badge." + suffix;
+        String noticeKey = "PROVIDER_PANEL_REFUND".equals(reason) && bookingCancelled
+                ? "club-attention.notice.providerPanelCancelled"
+                : "club-attention.notice." + suffix;
+        NoticeTone noticeTone = "PROVIDER_PANEL_REFUND".equals(reason) && bookingCancelled
+                ? NoticeTone.INFO
+                : NoticeTone.WARN;
+
         List<DetailRow> details = List.of(
                 DetailRow.plain(msg.getProperty("label.reference"), str(model, "reference", "")),
                 DetailRow.plain(msg.getProperty("label.club"), str(model, "clubName", "")),
                 DetailRow.plain(msg.getProperty("label.player"), str(model, "customerName", "")),
                 DetailRow.plain(msg.getProperty("label.court"), str(model, "courtName", "")),
                 DetailRow.plain(msg.getProperty("label.when"), str(model, "dateTimeFormatted", "")),
-                DetailRow.plain(msg.getProperty("label.refund"), amount));
+                DetailRow.plain(amountLabel, amount));
         return new EmailSpec(
                 fmt(msg, "club-attention.subject." + suffix, str(model, "reference", "")),
                 msg.getProperty("club-attention.title." + suffix),
                 headerBg,
-                msg.getProperty("club-attention.badge." + suffix),
-                BadgeTone.BALL,
+                msg.getProperty(badgeKey),
                 fmt(msg, "club-attention.lead." + suffix, str(model, "ownerName", ""), amount,
                         str(model, "reference", "")),
-                msg.getProperty("club-attention.notice." + suffix),
-                NoticeTone.WARN,
+                msg.getProperty(noticeKey),
+                noticeTone,
                 details,
                 msg.getProperty("club-attention.cta"),
                 str(model, "adminUrl", ""),
@@ -506,10 +530,6 @@ class MailRenderer {
         }
     }
 
-    private enum BadgeTone {
-        BALL
-    }
-
     private enum NoticeTone {
         INFO,
         WARN
@@ -526,7 +546,7 @@ class MailRenderer {
     }
 
     private record EmailSpec(String subject, String title, String headerBg, @Nullable String badge,
-                             BadgeTone badgeTone, String lead, @Nullable String notice, NoticeTone noticeTone,
+                             String lead, @Nullable String notice, NoticeTone noticeTone,
                              List<DetailRow> details, @Nullable String ctaLabel, @Nullable String ctaUrl,
                              @Nullable String extra) {
     }

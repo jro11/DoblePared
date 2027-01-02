@@ -14,6 +14,10 @@ import java.util.Locale;
 final class MailFormatter {
 
     private static final Locale ES_AR = Locale.forLanguageTag("es-AR");
+    private static final DateTimeFormatter ES_DATE =
+            DateTimeFormatter.ofPattern("EEEE d 'de' MMMM", ES_AR);
+    private static final DateTimeFormatter EN_DATE =
+            DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.ENGLISH);
     private static final DateTimeFormatter ES_DATE_TIME =
             DateTimeFormatter.ofPattern("EEEE d 'de' MMMM, HH:mm", ES_AR);
     private static final DateTimeFormatter EN_DATE_TIME =
@@ -21,6 +25,14 @@ final class MailFormatter {
     private static final DateTimeFormatter TIME_ONLY = DateTimeFormatter.ofPattern("HH:mm");
 
     private MailFormatter() {
+    }
+
+    static String formatDate(Instant instant, ZoneId zone, Locale locale) {
+        ZonedDateTime zdt = instant.atZone(zone);
+        if (isEnglish(locale)) {
+            return EN_DATE.format(zdt);
+        }
+        return ES_DATE.format(zdt).toLowerCase(ES_AR);
     }
 
     static String formatDateTime(Instant instant, ZoneId zone, Locale locale) {

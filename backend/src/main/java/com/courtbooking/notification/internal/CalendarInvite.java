@@ -62,7 +62,7 @@ final class CalendarInvite {
                 .replace(";", "\\;");
     }
 
-    /** RFC 5545 section 3.1 line folding at 75 octets with CRLF + single space. */
+    /** RFC 5545 section 3.1 line folding at 75 octets by Unicode code point (never splitting surrogate pairs). */
     private static void appendLine(StringBuilder sb, String line) {
         byte[] utf8 = line.getBytes(StandardCharsets.UTF_8);
         if (utf8.length <= 75) {
@@ -70,15 +70,18 @@ final class CalendarInvite {
             return;
         }
         int octets = 0;
-        for (int i = 0; i < line.length(); i++) {
-            char c = line.charAt(i);
-            int charBytes = String.valueOf(c).getBytes(StandardCharsets.UTF_8).length;
-            if (octets + charBytes > 75) {
+        for (int i = 0; i < line.length(); ) {
+            int cp = line.codePointAt(i);
+            int charCount = Character.charCount(cp);
+            String symbol = line.substring(i, i + charCount);
+            int symbolBytes = symbol.getBytes(StandardCharsets.UTF_8).length;
+            if (octets + symbolBytes > 75) {
                 sb.append("\r\n ");
                 octets = 1;
             }
-            sb.append(c);
-            octets += charBytes;
+            sb.append(symbol);
+            octets += symbolBytes;
+            i += charCount;
         }
         sb.append("\r\n");
     }

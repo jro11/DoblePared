@@ -1,11 +1,14 @@
 package com.courtbooking.notification.internal;
 
 import com.courtbooking.api.model.BookingStatus;
+import com.courtbooking.api.model.RefundStatus;
 import com.courtbooking.booking.BookingReader;
 import com.courtbooking.booking.BookingView;
 import com.courtbooking.club.ClubDirectory;
 import com.courtbooking.club.ClubInfo;
 import com.courtbooking.club.CourtInfo;
+import com.courtbooking.payment.PaymentView;
+import com.courtbooking.payment.Payments;
 import jakarta.mail.MessagingException;
 import jakarta.mail.internet.MimeMessage;
 import java.nio.charset.StandardCharsets;
@@ -13,17 +16,22 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.MailException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Component;
@@ -44,26 +52,28 @@ class OutboxSender {
             Duration.ofHours(12));
 
     private static final int BATCH = 100;
-    private static final int ERROR_LENGTH = 500;
     private static final ZoneId DEFAULT_ZONE = ZoneId.of("America/Argentina/Cordoba");
+    private static final Pattern SMTP_CODE = Pattern.compile("\\b([245]\\d{2})\\b");
 
     private static final Logger log = LoggerFactory.getLogger(OutboxSender.class);
 
     private final OutboxStore store;
     private final BookingReader bookings;
     private final ClubDirectory clubs;
+    private final Payments payments;
     private final MailRenderer renderer;
     private final ObjectProvider<JavaMailSender> mailSender;
     private final SenderProperties senderProperties;
     private final NotificationProperties appProperties;
     private final Clock clock;
 
-    OutboxSender(OutboxStore store, BookingReader bookings, ClubDirectory clubs, MailRenderer renderer,
-                 SmtpProperties smtpProperties, ObjectProvider<JavaMailSender> mailSender,
+    OutboxSender(OutboxStore store, BookingReader bookings, ClubDirectory clubs, Payments payments,
+                 MailRenderer renderer, SmtpProperties smtpProperties, ObjectProvider<JavaMailSender> mailSender,
                  SenderProperties senderProperties, NotificationProperties appProperties, Clock clock) {
         this.store = store;
         this.bookings = bookings;
         this.clubs = clubs;
+        this.payments = payments;
         this.renderer = renderer;
         this.mailSender = mailSender;
         this.senderProperties = senderProperties;
@@ -138,9 +148,15 @@ class OutboxSender {
         Map<String, Object> payload = message.payload();
         UUID bookingId = UUID.fromString(stringVal(payload.get("bookingId")));
         BookingView booking = bookings.get(bookingId);
+        Instant now = clock.instant();
 
-        // Spec 05 rule 5: a reminder for a cancelled (or non-confirmed) booking is discarded.
-        if ("booking-reminder".equals(message.type()) && booking.status() != BookingStatus.CONFIRMED) {
+        // Spec 05 rule 5: before sending, check it still makes sense.
+        if (("booking-confirmed".equals(message.type()) || "club-new-booking".equals(message.type()))
+                && booking.status() == BookingStatus.CANCELLED) {
+            return Optional.empty();
+        }
+        if ("booking-reminder".equals(message.type())
+                && (booking.status() != BookingStatus.CONFIRMED || !now.isBefore(booking.startsAt()))) {
             return Optional.empty();
         }
 
@@ -156,7 +172,7 @@ class OutboxSender {
         String manageUrl = bookings.manageLink(booking.id());
         String baseUrl = appProperties.normalizedBaseUrl();
         String clubUrl = baseUrl + "/c/" + club.slug();
-        String adminUrl = baseUrl + "/admin/" + club.slug() + "/agenda";
+        String adminUrl = baseUrl + "/admin/" + club.id() + "/agenda";
         String balanceFormatted = MailFormatter.formatMoney(balanceCents, club.currency(), locale);
 
         Map<String, Object> model = new LinkedHashMap<>();
@@ -170,6 +186,7 @@ class OutboxSender {
         model.put("clubPhone", club.phone() == null ? "" : club.phone());
         model.put("mapsUrl", MailFormatter.mapsUrl(club.address(), club.city()));
         model.put("courtName", courtName);
+        model.put("dayFormatted", MailFormatter.formatDate(booking.startsAt(), club.zone(), locale));
         model.put("dateTimeFormatted", MailFormatter.formatDateTime(booking.startsAt(), club.zone(), locale));
         model.put("timeRange", MailFormatter.formatTimeRange(booking.startsAt(), booking.endsAt(), club.zone()));
         model.put("totalFormatted", MailFormatter.formatMoney(booking.priceCents(), club.currency(), locale));
@@ -181,7 +198,15 @@ class OutboxSender {
         model.put("manageUrl", manageUrl);
         model.put("clubUrl", clubUrl);
         model.put("adminUrl", adminUrl);
+        model.put("bookingCancelled", booking.status() == BookingStatus.CANCELLED);
 
+        if ("booking-cancelled".equals(message.type())) {
+            boolean alreadyRefunded = payments.ofBooking(booking.id())
+                    .flatMap(PaymentView::refund)
+                    .map(refund -> refund.status() == RefundStatus.SUCCEEDED)
+                    .orElse(false);
+            model.put("alreadyRefunded", alreadyRefunded);
+        }
         if (payload.containsKey("cancelledBy")) {
             model.put("cancelledBy", stringVal(payload.get("cancelledBy")));
         }
@@ -212,7 +237,7 @@ class OutboxSender {
                     club.city(),
                     booking.startsAt(),
                     booking.endsAt(),
-                    clock.instant(),
+                    now,
                     manageUrl,
                     balanceFormatted,
                     locale);
@@ -243,19 +268,78 @@ class OutboxSender {
         sender.send(mime);
     }
 
+    /**
+     * Records and logs only the failure kind and SMTP status code (if any), never the server's
+     * free-text reply or recipient address (spec 11).
+     */
     private void handleFailure(DueMessage message, Exception failure) {
-        String raw = failure.getClass().getSimpleName() + ": " + failure.getMessage();
-        String stored = raw.substring(0, Math.min(raw.length(), ERROR_LENGTH));
+        String sanitized = sanitizeFailure(failure);
         if (message.attempts() <= BACKOFF.size()) {
             Duration delay = BACKOFF.get(message.attempts() - 1);
-            log.warn("Outbox message {} ({}) attempt {} failed; retrying in {}",
-                    message.id(), message.type(), message.attempts(), delay, failure);
-            store.scheduleRetry(message.id(), clock.instant().plus(delay), stored);
+            log.warn("Outbox message {} ({}) attempt {} failed ({}); retrying in {}",
+                    message.id(), message.type(), message.attempts(), sanitized, delay);
+            store.scheduleRetry(message.id(), clock.instant().plus(delay), sanitized);
             return;
         }
-        log.error("Outbox message {} ({}) is DEAD after {} attempts",
-                message.id(), message.type(), message.attempts(), failure);
-        store.markDead(message.id(), message.type(), stored);
+        log.error("Outbox message {} ({}) is DEAD after {} attempts ({})",
+                message.id(), message.type(), message.attempts(), sanitized);
+        store.markDead(message.id(), message.type(), sanitized);
+    }
+
+    static String sanitizeFailure(Throwable failure) {
+        String topKind = failure.getClass().getSimpleName();
+        String smtpCode = null;
+        String detailKind = null;
+
+        Deque<Throwable> queue = new ArrayDeque<>();
+        queue.add(failure);
+        int visited = 0;
+        while (!queue.isEmpty() && visited < 32) {
+            Throwable current = queue.poll();
+            visited++;
+            if (current instanceof MailSendException mse) {
+                for (Exception failed : mse.getFailedMessages().values()) {
+                    if (failed != null) {
+                        queue.add(failed);
+                    }
+                }
+            }
+            if (current.getCause() != null && current.getCause() != current) {
+                queue.add(current.getCause());
+            }
+            if (current != failure) {
+                detailKind = current.getClass().getSimpleName();
+            }
+            if (smtpCode == null) {
+                smtpCode = extractSmtpCode(current);
+            }
+        }
+
+        if (smtpCode != null) {
+            return topKind + " (SMTP " + smtpCode + ")";
+        }
+        if (detailKind != null && !detailKind.equals(topKind)) {
+            return topKind + " (" + detailKind + ")";
+        }
+        return topKind;
+    }
+
+    private static String extractSmtpCode(Throwable t) {
+        try {
+            var method = t.getClass().getMethod("getReturnCode");
+            if (method.invoke(t) instanceof Integer code && code >= 200 && code <= 599) {
+                return String.valueOf(code);
+            }
+        } catch (ReflectiveOperationException ignored) {
+            // Not an SMTP exception with getReturnCode(); check message for 3-digit code only.
+        }
+        if (t.getClass().getSimpleName().startsWith("SMTP") && t.getMessage() != null) {
+            Matcher m = SMTP_CODE.matcher(t.getMessage());
+            if (m.find()) {
+                return m.group(1);
+            }
+        }
+        return null;
     }
 
     private static String stringVal(Object value) {
