@@ -787,6 +787,20 @@ class AdminBookingsApiTest extends IntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.bookings[?(@.id=='" + shortBlock + "')]", hasSize(0)))
                 .andExpect(jsonPath("$.bookings[?(@.id=='" + spanningBlock + "')]", hasSize(1)));
+
+        // Same rule when Sunday is open (09:00-24:00): Sunday still starts at 01:30, not 00:00.
+        data.openingHours(club, 7, 540, 1440);
+        mvc.perform(as(get("/api/v1/admin/clubs/" + club + "/agenda").queryParam("date", saturday.toString()), staff))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bookings[?(@.id=='" + shortBlock + "')]", hasSize(1)))
+                .andExpect(jsonPath("$.bookings[?(@.id=='" + spanningBlock + "')]", hasSize(1)));
+
+        mvc.perform(as(get("/api/v1/admin/clubs/" + club + "/agenda").queryParam("date", sunday.toString()), staff))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.opensMinute").value(540))
+                .andExpect(jsonPath("$.closesMinute").value(1440))
+                .andExpect(jsonPath("$.bookings[?(@.id=='" + shortBlock + "')]", hasSize(0)))
+                .andExpect(jsonPath("$.bookings[?(@.id=='" + spanningBlock + "')]", hasSize(1)));
     }
 
     @Test
