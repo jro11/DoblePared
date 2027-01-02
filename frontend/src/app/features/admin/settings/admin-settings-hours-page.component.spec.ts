@@ -199,4 +199,61 @@ describe('AdminSettingsHoursPageComponent', () => {
     await settle(fixture);
     expect(fixture.nativeElement.querySelector('[data-testid="hours-editor-panel"]')).not.toBeNull();
   });
+
+  it('omits closed days in PUT, blocks invalid end<=start ranges, keeps focus on save button, blocks beforeunload when dirty, and ignores stale loads', async () => {
+    const { fixture, httpMock } = await setup('OWNER');
+    // Stale load check: issue reload before first completes
+    const req1 = httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`);
+    (fixture.componentInstance as unknown as { reload(): void }).reload();
+    const req2 = httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`);
+
+    req2.flush(SAMPLE_CLUB); // 2 open days (Mon, Sat), 5 closed days
+    await settle(fixture);
+    req1.flush({
+      ...SAMPLE_CLUB,
+      openingHours: [{ weekday: 3, opensMinute: 480, closesMinute: 900 }],
+    });
+    await settle(fixture);
+
+    // Clean: beforeunload does not preventDefault
+    const unloadClean = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unloadClean);
+    expect(unloadClean.defaultPrevented).toBe(false);
+
+    // Make invalid range (closesMinute <= opensMinute) on Monday -> must NOT send PUT
+    (fixture.componentInstance as unknown as { updateOpensMinute(d: number, v: number): void }).updateOpensMinute(1, 1530);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+
+    const unloadDirty = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unloadDirty);
+    expect(unloadDirty.defaultPrevented).toBe(true);
+
+    const formEl = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    formEl.dispatchEvent(new Event('submit'));
+    await settle(fixture);
+    httpMock.expectNone({ method: 'PUT', url: `/api/v1/admin/clubs/${CLUB_ID}/opening-hours` });
+
+    // Fix Monday back to valid 08:00-01:30 (+1) and save -> only 2 open days sent (no closed days), focus stays on save button
+    (fixture.componentInstance as unknown as { updateOpensMinute(d: number, v: number): void }).updateOpensMinute(1, 480);
+    fixture.detectChanges();
+
+    const saveBtn = fixture.nativeElement.querySelector('[data-testid="hours-save-btn"] button') as HTMLButtonElement;
+    saveBtn.focus();
+    formEl.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    const putReq = httpMock.expectOne({
+      method: 'PUT',
+      url: `/api/v1/admin/clubs/${CLUB_ID}/opening-hours`,
+    });
+    expect(putReq.request.body).toEqual([
+      { weekday: 1, opensMinute: 480, closesMinute: 1530 },
+      { weekday: 6, opensMinute: 600, closesMinute: 1440 },
+    ]);
+    putReq.flush(putReq.request.body);
+    await settle(fixture);
+
+    expect(document.activeElement).toBe(saveBtn);
+  });
 });

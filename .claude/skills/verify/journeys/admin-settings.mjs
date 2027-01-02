@@ -71,12 +71,25 @@ export default async function adminSettings({ page, api, shot, expect, lang, wid
   await expect(page).toHaveURL(/\/admin\/[^/]+\/agenda/);
   await ensureLanguage();
 
-  // Club & policy
+  // Club & policy + AC-08-06 "back, stay, back, leave" (must return to agenda, not before agenda)
   await openNavLink(texts.clubNav);
   await expect(page.getByRole('heading', { level: 1, name: texts.clubHeading })).toBeVisible();
   await expect(page.getByTestId('club-details-panel')).toBeVisible();
   await expect(page.getByTestId('club-policy-panel')).toBeVisible();
   await shot('club-owner');
+
+  const clubNameInput = page.getByTestId('club-name-input');
+  const originalClubName = await clubNameInput.inputValue();
+  await clubNameInput.fill(`${originalClubName} Edit`);
+  await page.goBack();
+  await expect(page.getByTestId('unsaved-stay-btn')).toBeVisible();
+  await page.getByTestId('unsaved-stay-btn').getByRole('button').click();
+  await expect(page).toHaveURL(/\/admin\/[^/]+\/configuracion\/club/);
+
+  await page.goBack();
+  await expect(page.getByTestId('unsaved-leave-btn')).toBeVisible();
+  await page.getByTestId('unsaved-leave-btn').getByRole('button').click();
+  await expect(page).toHaveURL(/\/admin\/[^/]+\/agenda/);
 
   // Courts
   await openNavLink(texts.courtsNav);

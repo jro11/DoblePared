@@ -5,6 +5,7 @@ import {
   DestroyRef,
   ElementRef,
   inject,
+  Injector,
   signal,
   viewChild,
 } from '@angular/core';
@@ -42,6 +43,7 @@ import { AdminSettingsLeaveDialogComponent } from './admin-settings-leave-dialog
 import { UnsavedChangesGuardTarget } from './admin-settings-unsaved.guard';
 import {
   ADMIN_SETTINGS_CLOCK,
+  focusAfterRender,
   focusFirstInvalidControl,
   isoDateInTimeZone,
   observeClubId,
@@ -277,7 +279,11 @@ const DEFAULT_COURT_MODEL: CourtFormModel = {
               {{ 'admin-settings.courts.listHeading' | transloco }}
             </h2>
             <span class="text-small text-muted tabular-nums">
-              {{ 'admin-settings.courts.count' | transloco: { count: courts().length } }}
+              @if (courts().length === 1) {
+                {{ 'admin-settings.courts.countOne' | transloco }}
+              } @else {
+                {{ 'admin-settings.courts.count' | transloco: { count: courts().length } }}
+              }
             </span>
           </div>
 
@@ -463,12 +469,15 @@ export class AdminSettingsCourtsPageComponent implements UnsavedChangesGuardTarg
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly clock = inject(ADMIN_SETTINGS_CLOCK);
+  private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   private readonly editorSection = viewChild<ElementRef<HTMLElement>>('editorSection');
   private readonly leaveDialog = viewChild.required<AdminSettingsLeaveDialogComponent>('leaveDialog');
 
   private loadSeq = 0;
   private checkSeq = 0;
+  private editorReturnFocusSelector: string | null = null;
   private readonly clubId = signal('');
   protected readonly state = signal<LoadState>('loading');
   protected readonly loadError = signal<SettingsServerError | null>(null);
@@ -638,7 +647,14 @@ export class AdminSettingsCourtsPageComponent implements UnsavedChangesGuardTarg
     }
   }
 
-  protected openCreateForm(): void {
+  protected async openCreateForm(): Promise<void> {
+    if (this.hasUnsavedChanges()) {
+      const leave = await this.confirmLeave();
+      if (!leave) {
+        return;
+      }
+    }
+    this.editorReturnFocusSelector = '[data-testid="new-court-btn"] button';
     this.editingCourt.set(null);
     this.attempted.set(false);
     this.saveError.set(null);
@@ -650,9 +666,21 @@ export class AdminSettingsCourtsPageComponent implements UnsavedChangesGuardTarg
     this.draftIndoor.set(false);
     this.editorBaseline.set(this.snapshotEditor());
     this.editorOpen.set(true);
+    this.focusEditorStart();
   }
 
-  protected openEditForm(court: AdminCourt): void {
+  protected async openEditForm(court: AdminCourt): Promise<void> {
+    if (this.editingCourt()?.id === court.id && this.editorOpen()) {
+      this.focusEditorStart();
+      return;
+    }
+    if (this.hasUnsavedChanges()) {
+      const leave = await this.confirmLeave();
+      if (!leave) {
+        return;
+      }
+    }
+    this.editorReturnFocusSelector = `[data-testid="edit-court-${court.id}"] button`;
     this.editingCourt.set(court);
     this.attempted.set(false);
     this.saveError.set(null);
@@ -666,15 +694,20 @@ export class AdminSettingsCourtsPageComponent implements UnsavedChangesGuardTarg
     this.draftIndoor.set(court.indoor);
     this.editorBaseline.set(this.snapshotEditor());
     this.editorOpen.set(true);
+    this.focusEditorStart();
   }
 
-  protected closeEditor(): void {
+  protected closeEditor(focusSelector: string | null = this.editorReturnFocusSelector): void {
     this.editorOpen.set(false);
     this.editingCourt.set(null);
     this.editorBaseline.set(null);
     this.attempted.set(false);
     this.saveError.set(null);
     this.duplicateNameConflict.set(false);
+    this.editorReturnFocusSelector = null;
+    if (focusSelector) {
+      this.focusSelector(focusSelector);
+    }
   }
 
   protected clearDuplicateError(): void {
@@ -777,11 +810,15 @@ export class AdminSettingsCourtsPageComponent implements UnsavedChangesGuardTarg
       this.courts.update((list) =>
         sortCourts(list.map((c) => (c.id === target.id ? updated : c))),
       );
+      if (this.editingCourt()?.id === target.id) {
+        this.editingCourt.set(updated);
+      }
       this.deactivateTarget.set(null);
       this.bookingCheckState.set('idle');
       this.toast.success(
         this.transloco.translate('admin-settings.courts.toasts.deactivated', {}, this.locale.lang()),
       );
+      this.focusSelector(`[data-testid="activate-court-${target.id}"] button`);
     } catch (error: unknown) {
       this.deactivateError.set(toSettingsServerError(error));
     } finally {
@@ -814,9 +851,13 @@ export class AdminSettingsCourtsPageComponent implements UnsavedChangesGuardTarg
       this.courts.update((list) =>
         sortCourts(list.map((c) => (c.id === court.id ? updated : c))),
       );
+      if (this.editingCourt()?.id === court.id) {
+        this.editingCourt.set(updated);
+      }
       this.toast.success(
         this.transloco.translate('admin-settings.courts.toasts.activated', {}, this.locale.lang()),
       );
+      this.focusSelector(`[data-testid="deactivate-court-${court.id}"] button`);
     } catch (error: unknown) {
       this.toast.error(
         resolveSettingsErrorMessage(
@@ -828,6 +869,23 @@ export class AdminSettingsCourtsPageComponent implements UnsavedChangesGuardTarg
     } finally {
       this.togglingCourtId.set(null);
     }
+  }
+
+  private focusEditorStart(): void {
+    focusAfterRender(this.injector, () => {
+      const section = this.editorSection()?.nativeElement;
+      section?.scrollIntoView?.({ block: 'start' });
+      const input = this.hostEl.nativeElement.querySelector<HTMLInputElement>(
+        '[data-testid="court-name-input"]',
+      );
+      input?.focus();
+    });
+  }
+
+  private focusSelector(selector: string): void {
+    focusAfterRender(this.injector, () => {
+      this.hostEl.nativeElement.querySelector<HTMLElement>(selector)?.focus();
+    });
   }
 
   private snapshotEditor(): CourtEditorSnapshot {
@@ -880,12 +938,15 @@ export class AdminSettingsCourtsPageComponent implements UnsavedChangesGuardTarg
     }
 
     const editing = this.editingCourt();
+    const currentCourt = editing
+      ? (this.courts().find((c) => c.id === editing.id) ?? editing)
+      : null;
     const body: CourtInput = {
       name,
       sport: this.draftSport(),
       indoor: this.draftIndoor(),
       slotMinutes: this.draftSlotMinutes(),
-      active: editing ? editing.active : true,
+      active: currentCourt ? currentCourt.active : true,
       displayOrder: order,
     };
 
@@ -893,6 +954,7 @@ export class AdminSettingsCourtsPageComponent implements UnsavedChangesGuardTarg
     this.saveError.set(null);
     this.duplicateNameConflict.set(false);
     try {
+      let focusAfterSave: string | null = null;
       if (editing) {
         const updated = await this.api.invoke(adminUpdateCourt, {
           clubId: id,
@@ -902,17 +964,19 @@ export class AdminSettingsCourtsPageComponent implements UnsavedChangesGuardTarg
         this.courts.update((list) =>
           sortCourts(list.map((c) => (c.id === editing.id ? updated : c))),
         );
+        focusAfterSave = `[data-testid="edit-court-${updated.id}"] button`;
         this.toast.success(
           this.transloco.translate('admin-settings.courts.toasts.updated', {}, this.locale.lang()),
         );
       } else {
         const created = await this.api.invoke(adminCreateCourt, { clubId: id, body });
         this.courts.update((list) => sortCourts([...list, created]));
+        focusAfterSave = `[data-testid="edit-court-${created.id}"] button`;
         this.toast.success(
           this.transloco.translate('admin-settings.courts.toasts.created', {}, this.locale.lang()),
         );
       }
-      this.closeEditor();
+      this.closeEditor(focusAfterSave);
     } catch (error: unknown) {
       const parsed = toSettingsServerError(error);
       this.saveError.set(parsed);

@@ -5,6 +5,7 @@ import {
   DestroyRef,
   ElementRef,
   inject,
+  Injector,
   signal,
   viewChild,
 } from '@angular/core';
@@ -55,6 +56,7 @@ import {
 import { UnsavedChangesGuardTarget } from './admin-settings-unsaved.guard';
 import {
   ADMIN_SETTINGS_CLOCK,
+  focusAfterRender,
   focusFirstInvalidControl,
   isoWeekdayInTimeZone,
   observeClubId,
@@ -392,7 +394,11 @@ const DEFAULT_FORM_MODEL: PriceRuleFormModel = {
               {{ 'admin-settings.prices.rulesHeading' | transloco }}
             </h2>
             <span class="text-small text-muted tabular-nums">
-              {{ 'admin-settings.prices.rulesCount' | transloco: { count: rules().length } }}
+              @if (rules().length === 1) {
+                {{ 'admin-settings.prices.rulesCountOne' | transloco }}
+              } @else {
+                {{ 'admin-settings.prices.rulesCount' | transloco: { count: rules().length } }}
+              }
             </span>
           </div>
 
@@ -530,7 +536,7 @@ const DEFAULT_FORM_MODEL: PriceRuleFormModel = {
               <div
                 role="tablist"
                 [attr.aria-label]="'admin-settings.prices.preview.dayTabsLabel' | transloco"
-                class="flex flex-wrap gap-1.5"
+                class="grid grid-cols-4 gap-1 min-[23rem]:grid-cols-7"
               >
                 @for (day of weeklyPreview(); track day.weekday) {
                   <button
@@ -545,8 +551,8 @@ const DEFAULT_FORM_MODEL: PriceRuleFormModel = {
                     (keydown)="onPreviewTabKeydown($event, day.weekday)"
                     [class]="
                       selectedPreviewWeekday() === day.weekday
-                        ? 'min-h-[2.75rem] min-w-[2.75rem] rounded-[var(--radius-ui)] border-2 border-ink bg-ink px-2.5 text-small font-bold text-surface'
-                        : 'min-h-[2.75rem] min-w-[2.75rem] rounded-[var(--radius-ui)] border border-control bg-surface px-2.5 text-small font-semibold text-ink hover:bg-taken'
+                        ? 'min-h-[2.75rem] min-w-0 rounded-[var(--radius-ui)] border-2 border-ink bg-ink px-1 text-small font-bold text-surface'
+                        : 'min-h-[2.75rem] min-w-0 rounded-[var(--radius-ui)] border border-control bg-surface px-1 text-small font-semibold text-ink hover:bg-taken'
                     "
                   >
                     {{ 'admin-settings.weekdays.short.' + day.weekday | transloco }}
@@ -757,6 +763,7 @@ export class AdminSettingsPricesPageComponent implements UnsavedChangesGuardTarg
   private readonly destroyRef = inject(DestroyRef);
   private readonly clock = inject(ADMIN_SETTINGS_CLOCK);
   private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   private readonly editorSection = viewChild<ElementRef<HTMLElement>>('editorSection');
   private readonly leaveDialog = viewChild.required<AdminSettingsLeaveDialogComponent>('leaveDialog');
@@ -764,6 +771,7 @@ export class AdminSettingsPricesPageComponent implements UnsavedChangesGuardTarg
   protected readonly weekdays = ISO_WEEKDAYS;
 
   private loadSeq = 0;
+  private editorReturnFocusSelector: string | null = null;
   private readonly clubId = signal('');
   protected readonly state = signal<LoadState>('loading');
   protected readonly loadError = signal<SettingsServerError | null>(null);
@@ -1142,7 +1150,14 @@ export class AdminSettingsPricesPageComponent implements UnsavedChangesGuardTarg
     }
   }
 
-  protected openCreateForm(): void {
+  protected async openCreateForm(): Promise<void> {
+    if (this.hasUnsavedChanges()) {
+      const leave = await this.confirmLeave();
+      if (!leave) {
+        return;
+      }
+    }
+    this.editorReturnFocusSelector = '[data-testid="new-price-rule-btn"] button';
     this.editingRuleId.set(null);
     this.attempted.set(false);
     this.saveError.set(null);
@@ -1153,9 +1168,21 @@ export class AdminSettingsPricesPageComponent implements UnsavedChangesGuardTarg
     this.draftEndsMinute.set(1440);
     this.editorBaseline.set(this.snapshotEditor());
     this.editorOpen.set(true);
+    this.focusEditorStart();
   }
 
-  protected openEditForm(rule: PriceRule): void {
+  protected async openEditForm(rule: PriceRule): Promise<void> {
+    if (this.editingRuleId() === rule.id && this.editorOpen()) {
+      this.focusEditorStart();
+      return;
+    }
+    if (this.hasUnsavedChanges()) {
+      const leave = await this.confirmLeave();
+      if (!leave) {
+        return;
+      }
+    }
+    this.editorReturnFocusSelector = `[data-testid="edit-rule-${rule.id}"] button`;
     this.editingRuleId.set(rule.id);
     this.attempted.set(false);
     this.saveError.set(null);
@@ -1173,14 +1200,21 @@ export class AdminSettingsPricesPageComponent implements UnsavedChangesGuardTarg
       this.selectedPreviewCourtId.set(rule.courtId);
     }
     this.editorOpen.set(true);
+    this.focusEditorStart();
   }
 
-  protected closeEditor(): void {
+  protected closeEditor(focusSelector: string | null = this.editorReturnFocusSelector): void {
     this.editorOpen.set(false);
     this.editingRuleId.set(null);
     this.editorBaseline.set(null);
     this.attempted.set(false);
     this.saveError.set(null);
+    this.editorReturnFocusSelector = null;
+    if (focusSelector) {
+      focusAfterRender(this.injector, () => {
+        this.hostEl.nativeElement.querySelector<HTMLElement>(focusSelector)?.focus();
+      });
+    }
   }
 
   protected onDraftCourtChange(value: string | null): void {
@@ -1319,6 +1353,17 @@ export class AdminSettingsPricesPageComponent implements UnsavedChangesGuardTarg
     return `${start}–${end}`;
   }
 
+  private focusEditorStart(): void {
+    focusAfterRender(this.injector, () => {
+      const section = this.editorSection()?.nativeElement;
+      section?.scrollIntoView?.({ block: 'start' });
+      const input = this.hostEl.nativeElement.querySelector<HTMLInputElement>(
+        '[data-testid="price-rule-name-input"]',
+      );
+      input?.focus();
+    });
+  }
+
   private snapshotEditor(): EditorSnapshot {
     const m = this.formModel();
     return {
@@ -1407,6 +1452,7 @@ export class AdminSettingsPricesPageComponent implements UnsavedChangesGuardTarg
 
     try {
       const editingId = this.editingRuleId();
+      let focusAfterSave: string | null = null;
       if (editingId) {
         const updated = await this.api.invoke(adminUpdatePriceRule, {
           clubId: id,
@@ -1416,6 +1462,7 @@ export class AdminSettingsPricesPageComponent implements UnsavedChangesGuardTarg
         this.rules.update((list) =>
           sortPriceRules(list.map((r) => (r.id === editingId ? updated : r))),
         );
+        focusAfterSave = `[data-testid="edit-rule-${updated.id}"] button`;
         this.toast.success(
           this.transloco.translate('admin-settings.prices.toasts.updated', {}, this.locale.lang()),
         );
@@ -1425,11 +1472,12 @@ export class AdminSettingsPricesPageComponent implements UnsavedChangesGuardTarg
           body,
         });
         this.rules.update((list) => sortPriceRules([...list, created]));
+        focusAfterSave = `[data-testid="edit-rule-${created.id}"] button`;
         this.toast.success(
           this.transloco.translate('admin-settings.prices.toasts.created', {}, this.locale.lang()),
         );
       }
-      this.closeEditor();
+      this.closeEditor(focusAfterSave);
     } catch (error: unknown) {
       this.saveError.set(toSettingsServerError(error));
     } finally {

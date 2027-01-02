@@ -5,6 +5,7 @@ import {
   DestroyRef,
   ElementRef,
   inject,
+  Injector,
   signal,
   viewChild,
 } from '@angular/core';
@@ -38,6 +39,7 @@ import {
 } from './admin-settings-pricing';
 import { UnsavedChangesGuardTarget } from './admin-settings-unsaved.guard';
 import {
+  focusAfterRender,
   focusFirstInvalidControl,
   observeClubId,
   resolveSettingsErrorMessage,
@@ -288,6 +290,8 @@ export class AdminSettingsHoursPageComponent implements UnsavedChangesGuardTarge
   private readonly locale = inject(LocaleService);
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   private readonly hoursFormEl = viewChild<ElementRef<HTMLFormElement>>('hoursFormEl');
   private readonly leaveDialog = viewChild.required<AdminSettingsLeaveDialogComponent>('leaveDialog');
@@ -483,6 +487,11 @@ export class AdminSettingsHoursPageComponent implements UnsavedChangesGuardTarge
       this.toast.success(
         this.transloco.translate('admin-settings.hours.toasts.saved', {}, this.locale.lang()),
       );
+      focusAfterRender(this.injector, () => {
+        this.hostEl.nativeElement
+          .querySelector<HTMLButtonElement>('[data-testid="hours-save-btn"] button')
+          ?.focus();
+      });
     } catch (error: unknown) {
       this.saveError.set(toSettingsServerError(error));
     } finally {

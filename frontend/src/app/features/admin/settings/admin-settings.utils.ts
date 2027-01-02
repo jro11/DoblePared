@@ -1,4 +1,4 @@
-import { InjectionToken } from '@angular/core';
+import { afterNextRender, InjectionToken, Injector } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { TranslocoService } from '@jsverse/transloco';
 import { combineLatest, map, Observable } from 'rxjs';
@@ -41,6 +41,11 @@ export function isoDateInTimeZone(date: Date, timeZone: string): string {
   const month = parts.find((p) => p.type === 'month')?.value ?? '01';
   const day = parts.find((p) => p.type === 'day')?.value ?? '01';
   return `${year}-${month}-${day}`;
+}
+
+/** Runs a focus callback right after Angular flushes the next DOM render. */
+export function focusAfterRender(injector: Injector, fn: () => void): void {
+  afterNextRender(fn, { injector });
 }
 
 /** Moves focus to the first invalid control inside a form container after validation renders. */

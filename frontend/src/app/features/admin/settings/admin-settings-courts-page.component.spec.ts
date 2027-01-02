@@ -209,8 +209,11 @@ describe('AdminSettingsCourtsPageComponent', () => {
     nameInput.dispatchEvent(new Event('input'));
     fixture.detectChanges();
 
+    const saveBtn = fixture.nativeElement.querySelector('[data-testid="save-court-btn"] button') as HTMLButtonElement;
     const formEl = fixture.nativeElement.querySelector('[data-testid="court-editor"] form') as HTMLFormElement;
     formEl.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+    expect(saveBtn.disabled).toBe(true);
     formEl.dispatchEvent(new Event('submit'));
     fixture.detectChanges();
 
@@ -275,5 +278,204 @@ describe('AdminSettingsCourtsPageComponent', () => {
     expect(activateReq.request.body.active).toBe(true);
     activateReq.flush({ ...SAMPLE_COURTS[1], active: true });
     await settle(fixture);
+
+    // Focus moves to the replacement button (Deactivate) after reactivating
+    const deactivateCourt2Btn = fixture.nativeElement.querySelector(
+      '[data-testid="deactivate-court-court-2"] button',
+    );
+    expect(document.activeElement).toBe(deactivateCourt2Btn);
+  });
+
+  it('keeps current active state when saving an open editor after deactivating or reactivating (both directions)', async () => {
+    const { fixture, httpMock } = await setup('OWNER');
+    flushLoad(httpMock);
+    await settle(fixture);
+
+    // Direction 1: open edit on active court-1 -> deactivate court-1 -> change name & save -> must send active: false
+    (fixture.nativeElement.querySelector('[data-testid="edit-court-court-1"] button') as HTMLButtonElement).click();
+    await settle(fixture);
+
+    const nameInput = fixture.nativeElement.querySelector('[data-testid="court-name-input"]') as HTMLInputElement;
+    expect(document.activeElement).toBe(nameInput);
+
+    (fixture.nativeElement.querySelector('[data-testid="deactivate-court-court-1"] button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((r) => r.url === `/api/v1/admin/clubs/${CLUB_ID}/bookings`)
+      .flush({ items: [], page: 0, size: 1, totalItems: 0 });
+    await settle(fixture);
+
+    (fixture.nativeElement.querySelector('[data-testid="confirm-deactivate-court-btn"] button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    httpMock
+      .expectOne({ method: 'PUT', url: `/api/v1/admin/clubs/${CLUB_ID}/courts/court-1` })
+      .flush({ ...SAMPLE_COURTS[0], active: false });
+    await settle(fixture);
+
+    nameInput.value = 'Cancha 1 Renombrada';
+    nameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const formEl = fixture.nativeElement.querySelector('[data-testid="court-editor"] form') as HTMLFormElement;
+    formEl.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    const saveDeactivatedReq = httpMock.expectOne({
+      method: 'PUT',
+      url: `/api/v1/admin/clubs/${CLUB_ID}/courts/court-1`,
+    });
+    expect(saveDeactivatedReq.request.body.active).toBe(false);
+    saveDeactivatedReq.flush({ ...SAMPLE_COURTS[0], name: 'Cancha 1 Renombrada', active: false });
+    await settle(fixture);
+
+    // Direction 2: open edit on inactive court-2 -> reactivate court-2 -> change name & save -> must send active: true
+    (fixture.nativeElement.querySelector('[data-testid="edit-court-court-2"] button') as HTMLButtonElement).click();
+    await settle(fixture);
+
+    (fixture.nativeElement.querySelector('[data-testid="activate-court-court-2"] button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    httpMock
+      .expectOne({ method: 'PUT', url: `/api/v1/admin/clubs/${CLUB_ID}/courts/court-2` })
+      .flush({ ...SAMPLE_COURTS[1], active: true });
+    await settle(fixture);
+
+    const nameInput2 = fixture.nativeElement.querySelector('[data-testid="court-name-input"]') as HTMLInputElement;
+    nameInput2.value = 'Cancha 2 Activa';
+    nameInput2.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const formEl2 = fixture.nativeElement.querySelector('[data-testid="court-editor"] form') as HTMLFormElement;
+    formEl2.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    const saveActivatedReq = httpMock.expectOne({
+      method: 'PUT',
+      url: `/api/v1/admin/clubs/${CLUB_ID}/courts/court-2`,
+    });
+    expect(saveActivatedReq.request.body.active).toBe(true);
+    saveActivatedReq.flush({ ...SAMPLE_COURTS[1], name: 'Cancha 2 Activa', active: true });
+    await settle(fixture);
+  });
+
+  it('AC-08-06 asks before switching to another court when dirty, tracks name-only changes, and restores focus on cancel', async () => {
+    const { fixture, httpMock } = await setup('OWNER');
+    flushLoad(httpMock, [SAMPLE_COURTS[0]]);
+    await settle(fixture);
+
+    // Singular count "1 cancha"
+    expect(fixture.nativeElement.textContent).toContain('1 cancha');
+    expect(fixture.nativeElement.textContent).not.toContain('1 canchas');
+
+    const editBtn = fixture.nativeElement.querySelector(
+      '[data-testid="edit-court-court-1"] button',
+    ) as HTMLButtonElement;
+    editBtn.click();
+    await settle(fixture);
+
+    const nameInput = fixture.nativeElement.querySelector('[data-testid="court-name-input"]') as HTMLInputElement;
+    expect(document.activeElement).toBe(nameInput);
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(false);
+
+    // Changing only name counts as unsaved change and triggers beforeunload
+    nameInput.value = 'Cancha 1 Editada';
+    nameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect(fixture.componentInstance.hasUnsavedChanges()).toBe(true);
+
+    const unloadEvent = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unloadEvent);
+    expect(unloadEvent.defaultPrevented).toBe(true);
+
+    // Cancel closes without asking and restores focus to the button that opened it
+    const cancelBtn = fixture.nativeElement.querySelector(
+      '[data-testid="court-editor"] app-button[variant="secondary"] button',
+    ) as HTMLButtonElement;
+    cancelBtn.click();
+    await settle(fixture);
+    expect(fixture.nativeElement.querySelector('[data-testid="court-editor"]')).toBeNull();
+    expect(document.activeElement).toBe(editBtn);
+  });
+
+  it('AC-08-06 prompts when clicking Edit on another court with unsaved changes', async () => {
+    const { fixture, httpMock } = await setup('OWNER');
+    flushLoad(httpMock);
+    await settle(fixture);
+
+    (fixture.nativeElement.querySelector('[data-testid="edit-court-court-1"] button') as HTMLButtonElement).click();
+    await settle(fixture);
+
+    const nameInput = fixture.nativeElement.querySelector('[data-testid="court-name-input"]') as HTMLInputElement;
+    nameInput.value = 'Modificada';
+    nameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    // Click Edit on court-2 -> must open unsaved dialog
+    (fixture.nativeElement.querySelector('[data-testid="edit-court-court-2"] button') as HTMLButtonElement).click();
+    await settle(fixture);
+
+    const stayBtn = fixture.nativeElement.querySelector('[data-testid="unsaved-stay-btn"] button') as HTMLButtonElement;
+    expect(stayBtn).not.toBeNull();
+    stayBtn.click();
+    await settle(fixture);
+    expect(nameInput.value).toBe('Modificada');
+
+    // Click Edit on court-2 again and choose Leave -> replaces form with court-2
+    (fixture.nativeElement.querySelector('[data-testid="edit-court-court-2"] button') as HTMLButtonElement).click();
+    await settle(fixture);
+    const leaveBtn = fixture.nativeElement.querySelector('[data-testid="unsaved-leave-btn"] button') as HTMLButtonElement;
+    leaveBtn.click();
+    await settle(fixture);
+
+    const updatedNameInput = fixture.nativeElement.querySelector('[data-testid="court-name-input"]') as HTMLInputElement;
+    expect(updatedNameInput.value).toBe('Cancha 2');
+  });
+
+  it('disables deactivate when future bookings check fails and ignores stale check responses (checkSeq)', async () => {
+    const { fixture, httpMock } = await setup('OWNER');
+    flushLoad(httpMock, [SAMPLE_COURTS[0], { ...SAMPLE_COURTS[1], active: true }]);
+    await settle(fixture);
+
+    // Failed check blocks deactivation
+    (fixture.nativeElement.querySelector('[data-testid="deactivate-court-court-1"] button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    httpMock
+      .expectOne((r) => r.url === `/api/v1/admin/clubs/${CLUB_ID}/bookings` && r.params.get('courtId') === 'court-1')
+      .flush({ code: 'INTERNAL_ERROR', status: 500 }, { status: 500, statusText: 'Error' });
+    await settle(fixture);
+
+    const confirmBtn = fixture.nativeElement.querySelector(
+      '[data-testid="confirm-deactivate-court-btn"] button',
+    ) as HTMLButtonElement;
+    expect(confirmBtn.disabled).toBe(true);
+    confirmBtn.click();
+    fixture.detectChanges();
+    httpMock.expectNone({ method: 'PUT', url: `/api/v1/admin/clubs/${CLUB_ID}/courts/court-1` });
+
+    // Stale checkSeq: open court-1 (pending), cancel, open court-2, flush court-2 (0), then flush stale court-1 (5)
+    (fixture.nativeElement.querySelector('app-dialog [dialog-footer] app-button button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('[data-testid="deactivate-court-court-1"] button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const staleReq = httpMock.expectOne(
+      (r) => r.url === `/api/v1/admin/clubs/${CLUB_ID}/bookings` && r.params.get('courtId') === 'court-1',
+    );
+
+    (fixture.nativeElement.querySelector('app-dialog [dialog-footer] app-button button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('[data-testid="deactivate-court-court-2"] button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const freshReq = httpMock.expectOne(
+      (r) => r.url === `/api/v1/admin/clubs/${CLUB_ID}/bookings` && r.params.get('courtId') === 'court-2',
+    );
+
+    freshReq.flush({ items: [], page: 0, size: 1, totalItems: 0 });
+    await settle(fixture);
+    staleReq.flush({ items: [], page: 0, size: 1, totalItems: 5 });
+    await settle(fixture);
+
+    expect(fixture.nativeElement.textContent).toContain('No tiene reservas ni bloqueos futuros');
+    expect(fixture.nativeElement.textContent).not.toContain('5 reservas');
   });
 });

@@ -5,12 +5,13 @@ import {
   DestroyRef,
   ElementRef,
   inject,
+  Injector,
   signal,
   viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { email as emailRule, form, FormField, FormRoot, required } from '@angular/forms/signals';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { Api } from '../../../api/api';
 import { adminAddMember } from '../../../api/fn/admin-club/admin-add-member';
@@ -19,6 +20,7 @@ import { adminRemoveMember } from '../../../api/fn/admin-club/admin-remove-membe
 import { ClubRole } from '../../../api/models/club-role';
 import { Member } from '../../../api/models/member';
 import { LocaleService } from '../../../core/i18n/locale.service';
+import { SessionService } from '../../../core/session/session.service';
 import { ToastService } from '../../../core/ui/toast.service';
 import {
   ButtonComponent,
@@ -35,6 +37,7 @@ import {
 import { AdminSettingsLeaveDialogComponent } from './admin-settings-leave-dialog.component';
 import { UnsavedChangesGuardTarget } from './admin-settings-unsaved.guard';
 import {
+  focusAfterRender,
   focusFirstInvalidControl,
   observeClubId,
   resolveSettingsErrorMessage,
@@ -182,7 +185,11 @@ interface AddMemberFormModel {
               {{ 'admin-settings.team.listHeading' | transloco }}
             </h2>
             <span class="text-small text-muted tabular-nums">
-              {{ 'admin-settings.team.count' | transloco: { count: members().length } }}
+              @if (members().length === 1) {
+                {{ 'admin-settings.team.countOne' | transloco }}
+              } @else {
+                {{ 'admin-settings.team.count' | transloco: { count: members().length } }}
+              }
             </span>
           </div>
 
@@ -246,6 +253,16 @@ interface AddMemberFormModel {
               }}
             </p>
 
+            @if (isRemovingSelf()) {
+              <div
+                role="alert"
+                class="rounded-[var(--radius-ui)] border border-warn bg-held px-3 py-2 text-small font-semibold text-warn"
+                data-testid="team-remove-self-warning"
+              >
+                {{ 'admin-settings.team.removeDialog.selfWarning' | transloco }}
+              </div>
+            }
+
             @if (removeErrorMessage()) {
               <div
                 role="alert"
@@ -286,11 +303,14 @@ interface AddMemberFormModel {
 export class AdminSettingsTeamPageComponent implements UnsavedChangesGuardTarget {
   private readonly api = inject(Api);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly session = inject(SessionService);
   private readonly transloco = inject(TranslocoService);
   private readonly locale = inject(LocaleService);
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   private readonly addMemberSection = viewChild<ElementRef<HTMLElement>>('addMemberSection');
   private readonly leaveDialog = viewChild.required<AdminSettingsLeaveDialogComponent>('leaveDialog');
@@ -364,6 +384,12 @@ export class AdminSettingsTeamPageComponent implements UnsavedChangesGuardTarget
       return this.transloco.translate('admin-settings.team.validation.emailInvalid', {}, lang);
     }
     return '';
+  });
+
+  protected readonly isRemovingSelf = computed(() => {
+    const target = this.removeTarget();
+    const currentUser = this.session.user();
+    return Boolean(target && currentUser && target.userId === currentUser.id);
   });
 
   protected readonly removeErrorMessage = computed(() => {
@@ -463,6 +489,7 @@ export class AdminSettingsTeamPageComponent implements UnsavedChangesGuardTarget
 
     const previousList = this.members();
     const removedIdx = previousList.findIndex((m) => m.userId === target.userId);
+    const wasSelf = this.isRemovingSelf();
 
     this.removing.set(true);
     this.removeError.set(null);
@@ -474,7 +501,12 @@ export class AdminSettingsTeamPageComponent implements UnsavedChangesGuardTarget
       this.toast.success(
         this.transloco.translate('admin-settings.team.toasts.removed', {}, this.locale.lang()),
       );
-      queueMicrotask(() => {
+      if (wasSelf) {
+        await this.session.load();
+        await this.router.navigate(['/admin']);
+        return;
+      }
+      focusAfterRender(this.injector, () => {
         const nextMember = nextList[Math.min(removedIdx, nextList.length - 1)];
         const focusTarget = nextMember
           ? this.hostEl.nativeElement.querySelector<HTMLButtonElement>(
@@ -534,12 +566,17 @@ export class AdminSettingsTeamPageComponent implements UnsavedChangesGuardTarget
         body: { email: emailValue, role: this.selectedRole() },
       });
       this.members.update((list) => [...list, added]);
-      this.formModel.set({ email: '' });
+      this.addForm().reset({ email: '' });
       this.selectedRole.set('STAFF');
       this.attempted.set(false);
       this.toast.success(
         this.transloco.translate('admin-settings.team.toasts.added', {}, this.locale.lang()),
       );
+      focusAfterRender(this.injector, () => {
+        this.hostEl.nativeElement
+          .querySelector<HTMLInputElement>('[data-testid="team-email-input"]')
+          ?.focus();
+      });
     } catch (error: unknown) {
       const parsed = toSettingsServerError(error);
       this.addError.set(parsed);

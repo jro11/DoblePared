@@ -2,7 +2,7 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Injectable } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, provideRouter, Router } from '@angular/router';
 import {
   provideTransloco,
   provideTranslocoScope,
@@ -20,6 +20,7 @@ import errorsEs from '../../../../../public/i18n/errors/es.json';
 import { provideApiConfiguration } from '../../../api/api-configuration';
 import { Member } from '../../../api/models/member';
 import { apiErrorInterceptor } from '../../../core/http/api-error.interceptor';
+import { SessionService } from '../../../core/session/session.service';
 import { AdminSettingsTeamPageComponent } from './admin-settings-team-page.component';
 
 const CLUB_ID = '7b0e6c1e-6f0a-4c56-9a51-0d8f5a1c0001';
@@ -68,7 +69,9 @@ async function setup(): Promise<{
     providers: [
       provideHttpClient(withInterceptors([apiErrorInterceptor])),
       provideHttpClientTesting(),
-      provideRouter([]),
+      provideRouter([
+        { path: 'admin', children: [] },
+      ]),
       provideApiConfiguration('/api/v1'),
       provideTransloco({
         config: {
@@ -196,5 +199,102 @@ describe('AdminSettingsTeamPageComponent', () => {
       '[data-testid="remove-member-u-1"] button',
     );
     expect(document.activeElement).toBe(remainingRemoveBtn);
+  });
+
+  it('does not delete before confirmation, sends selected OWNER role, disables submit while adding, resets touched error and returns focus to email', async () => {
+    const { fixture, httpMock } = await setup();
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}/members`).flush([SAMPLE_MEMBERS[0]]);
+    await settle(fixture);
+
+    // Singular count "1 integrante"
+    expect(fixture.nativeElement.textContent).toContain('1 integrante');
+    expect(fixture.nativeElement.textContent).not.toContain('1 integrantes');
+
+    // Pressing Remove opens dialog without sending DELETE
+    (fixture.nativeElement.querySelector('[data-testid="remove-member-u-1"] button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    httpMock.expectNone({ method: 'DELETE', url: `/api/v1/admin/clubs/${CLUB_ID}/members/u-1` });
+    (fixture.nativeElement.querySelector('app-dialog [dialog-footer] app-button button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    // Select OWNER role and add member
+    (fixture.componentInstance as unknown as { onRoleChange(r: 'OWNER' | 'STAFF'): void }).onRoleChange('OWNER');
+    const emailInput = fixture.nativeElement.querySelector('[data-testid="team-email-input"]') as HTMLInputElement;
+    emailInput.value = 'newowner@example.com';
+    emailInput.dispatchEvent(new Event('input'));
+    emailInput.dispatchEvent(new Event('blur'));
+    fixture.detectChanges();
+
+    const addBtn = fixture.nativeElement.querySelector('[data-testid="team-add-btn"] button') as HTMLButtonElement;
+    const formEl = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    formEl.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    // Button is disabled while in-flight
+    expect(addBtn.disabled).toBe(true);
+
+    const postReq = httpMock.expectOne({
+      method: 'POST',
+      url: `/api/v1/admin/clubs/${CLUB_ID}/members`,
+    });
+    expect(postReq.request.body).toEqual({ email: 'newowner@example.com', role: 'OWNER' });
+    postReq.flush({
+      userId: 'u-3',
+      email: 'newowner@example.com',
+      fullName: 'Nuevo Dueño',
+      role: 'OWNER',
+    });
+    await settle(fixture);
+
+    // No red "Escribí un email." error after reset, and focus returns to email input
+    expect(fixture.nativeElement.textContent).not.toContain('Escribí un email.');
+    expect(document.activeElement).toBe(emailInput);
+  });
+
+  it('warns when removing self, refreshes session and leaves the club panel after self-removal', async () => {
+    const { fixture, httpMock } = await setup();
+    const session = TestBed.inject(SessionService);
+    const router = TestBed.inject(Router);
+    session.setSession({
+      authenticated: true,
+      demo: false,
+      memberships: [{ clubId: CLUB_ID, clubSlug: 'club-demo', clubName: 'Club Demo', role: 'OWNER' }],
+      user: {
+        id: 'u-1',
+        email: 'owner@example.com',
+        fullName: 'Ana Dueña',
+        phone: null,
+        locale: 'es',
+        emailVerified: true,
+      },
+    });
+
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}/members`).flush(SAMPLE_MEMBERS);
+    await settle(fixture);
+
+    (fixture.nativeElement.querySelector('[data-testid="remove-member-u-1"] button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('Vas a perder tu propio acceso');
+
+    (fixture.nativeElement.querySelector('[data-testid="confirm-remove-member-btn"] button') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    httpMock
+      .expectOne({ method: 'DELETE', url: `/api/v1/admin/clubs/${CLUB_ID}/members/u-1` })
+      .flush(null, { status: 204, statusText: 'No Content' });
+
+    await Promise.resolve();
+    await Promise.resolve();
+    const sessionReq = httpMock.expectOne('/api/v1/auth/session');
+    sessionReq.flush({
+      authenticated: true,
+      demo: false,
+      memberships: [],
+      user: session.user(),
+    });
+    await settle(fixture);
+
+    expect(router.url).toBe('/admin');
   });
 });

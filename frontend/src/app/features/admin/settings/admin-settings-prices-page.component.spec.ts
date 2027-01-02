@@ -396,4 +396,59 @@ describe('AdminSettingsPricesPageComponent', () => {
     window.dispatchEvent(unloadEvent);
     expect(unloadEvent.defaultPrevented).toBe(true);
   });
+
+  it('AC-08-06 prompts before switching to another price rule when dirty, uses singular count, and manages focus', async () => {
+    const { fixture, httpMock } = await setup('OWNER');
+    const twoRules: PriceRule[] = [
+      SAMPLE_RULES[0],
+      {
+        ...SAMPLE_RULES[0],
+        id: 'rule-2',
+        name: 'Tarifa noche',
+        priceCents: 3200000,
+      },
+    ];
+    flushInitialLoad(httpMock, [SAMPLE_RULES[0]]);
+    await settle(fixture);
+
+    expect(fixture.nativeElement.textContent).toContain('1 regla');
+    expect(fixture.nativeElement.textContent).not.toContain('1 reglas');
+
+    // Reload with two rules to test switching between rules with unsaved changes
+    (fixture.componentInstance as unknown as { reload(): void }).reload();
+    flushInitialLoad(httpMock, twoRules);
+    await settle(fixture);
+
+    const editRule1Btn = fixture.nativeElement.querySelector(
+      '[data-testid="edit-rule-rule-1"] button',
+    ) as HTMLButtonElement;
+    editRule1Btn.click();
+    await settle(fixture);
+
+    const nameInput = fixture.nativeElement.querySelector(
+      '[data-testid="price-rule-name-input"]',
+    ) as HTMLInputElement;
+    expect(document.activeElement).toBe(nameInput);
+
+    nameInput.value = 'Tarifa editada';
+    nameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('[data-testid="edit-rule-rule-2"] button') as HTMLButtonElement).click();
+    await settle(fixture);
+
+    const stayBtn = fixture.nativeElement.querySelector('[data-testid="unsaved-stay-btn"] button') as HTMLButtonElement;
+    expect(stayBtn).not.toBeNull();
+    stayBtn.click();
+    await settle(fixture);
+    expect(nameInput.value).toBe('Tarifa editada');
+
+    // Cancel restores focus to the button that opened the editor
+    const cancelBtn = fixture.nativeElement.querySelector(
+      '[data-testid="price-rule-editor"] app-button[variant="secondary"] button',
+    ) as HTMLButtonElement;
+    cancelBtn.click();
+    await settle(fixture);
+    expect(document.activeElement).toBe(editRule1Btn);
+  });
 });
