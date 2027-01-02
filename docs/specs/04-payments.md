@@ -46,14 +46,14 @@ Like a real provider, it does not forget its orders when the application restart
 - Repeating a create key gives `409 idempotency_key_already_used`. Treat it as "it may exist": look the order up with `findOrder` before giving up.
 - Find an order without its id: `GET /v1/orders?external_reference={payment.id}&begin_date=…&end_date=…`. Both dates are required, in RFC 3339, and at most 30 days apart: use one day before and after `payment.created_at`.
 - Timeouts: 3 s to connect, 10 s to read. One retry, only for network errors, with the same key.
-- Use the official Java SDK (`com.mercadopago:sdk-java`) if its version covers these fields; otherwise a small `RestClient`. Decide in T-201 and write it in the PR.
+- A small `RestClient`, not the official SDK: `sdk-java` 3.7.0 covers these fields, but it brings six libraries for four calls.
 
-**To confirm in the sandbox, because the documentation does not say it** (T-201 reports each answer):
-1. The minimum `expiration_time`.
-2. The exact names of the cash and ATM types, from `GET /v1/payment_methods`.
-3. Whether an expired order sends a notification.
-4. Whether a payment can still be approved after the order expired.
-5. Whether the search by external reference returns `checkout_url`, or the order has to be read by id afterwards.
+**Seen in the sandbox, because the documentation does not say it** (T-201, January 2027):
+1. The minimum `expiration_time`: none when creating, from `PT1S` on. The order is cancelled 2.5 to 3 minutes after its time, not at it.
+2. The types of cash and ATM: the account lists `ticket` and no `atm`; `["ticket", "atm"]` is accepted.
+3. Whether an expired order sends a notification: **still open**.
+4. Whether a payment can still be approved after the order expired: **still open**. Until it is known, we accept it as a late payment.
+5. The search by external reference does not return `checkout_url`. The order has to be read by id afterwards.
 
 ## Webhook
 
@@ -72,8 +72,8 @@ One method, `PaymentProcessor.process(providerOrderId)`, used by the webhook, th
 |---|---|---|
 | `created`, `action_required`, `processing` | stays `CREATED` | |
 | `processed` / `accredited` | `PAID` | `PaymentApproved` |
-| `failed`, `canceled` | `FAILED` | `PaymentRejected` |
-| `expired` | `EXPIRED` | `PaymentRejected` |
+| `failed`, any other `canceled` | `FAILED` | `PaymentRejected` |
+| `expired`, or `canceled` with `status_detail: expired` (how the sandbox ends an order that ran out of time) | `EXPIRED` | `PaymentRejected` |
 | `refunded` | `REFUNDED` | See *Refund made from the provider's panel* |
 | `charged_back` | `CHARGED_BACK` | Email to the owners |
 | Anything else | No change | Warning in the log |
