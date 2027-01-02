@@ -1,13 +1,12 @@
 import { Routes } from '@angular/router';
 import { provideTranslocoScope } from '@jsverse/transloco';
-import { PlaceholderPageComponent } from '../../../shared/ui/placeholder-page/placeholder-page.component';
+import { AdminBookingsPageComponent } from './admin-bookings-page.component';
 
 export const ADMIN_BOOKINGS_ROUTES: Routes = [
   {
     path: '',
-    providers: [provideTranslocoScope('admin-bookings')],
+    providers: [provideTranslocoScope('admin-bookings'), provideTranslocoScope('admin-agenda')],
     title: 'admin-bookings:title',
-    component: PlaceholderPageComponent,
-    data: { headingKey: 'admin-bookings.heading' },
+    component: AdminBookingsPageComponent,
   },
 ];
