@@ -23,7 +23,7 @@ You may create and edit only these paths:
 1. Adapter on the Orders API and signed webhook, exactly as in the spec.
 2. Tests with WireMock from real answers of the sandbox, without personal data.
 3. Confirm in the sandbox the 5 open questions of spec 04 and write the answers in the PR. The orchestrator updates the spec.
-4. The refund made from the provider's panel (spec 04). It publishes the events that T-202 turns into the two emails.
+4. The refund made from the provider's panel (spec 04). It publishes `RefundedFromProviderPanel`, which T-202 turns into the two emails. T-202 creates that record; if it is not in `develop` yet, create it exactly as in the spec.
 
 ## Acceptance criteria
 

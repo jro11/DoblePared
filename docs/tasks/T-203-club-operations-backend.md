@@ -16,13 +16,17 @@ You may create and edit only these paths:
 
 - `backend/src/main/java/com/courtbooking/booking/internal/operations/**`
 - `backend/src/test/java/com/courtbooking/booking/internal/operations/**`
+- The classes directly in `backend/src/main/java/com/courtbooking/booking/internal/` and their tests, only to open to `operations` what it reuses and to add what is missing in `BookingStore`, `BookingLifecycle` and `BookingStatuses`. In Java a subpackage does not see the package-private classes of its parent. What online bookings do does not change, and no existing test changes
 - `backend/src/test/java/com/courtbooking/security/**`
 
 ## Do
 
 1. All `admin-bookings` operations.
 2. Audit log for every action.
-3. The isolation test that goes through **all** admin operations of the contract by itself, so new ones are covered without touching it.
+3. The isolation test that goes through **all** admin operations of the contract by itself, so new ones are covered without touching it. A route without a controller also answers 404, so the test has to tell them apart: it checks that a controller handles the operation, lists the ones that nobody handles yet (`admin-series` until T-207, `admin-stats` until T-303) and covers them by itself as soon as their controller exists.
+4. Reuse the lock of the court, the status changes and the refund of online bookings. There is one way to take a slot and one way to cancel.
+5. `CONFIRMED` in `UpdateBookingRequest` is not a way back: from any other status it answers `INVALID_STATUS_TRANSITION`.
+6. The `reason` of a cancellation by the club goes to `audit_log`.
 
 ## Acceptance criteria
 

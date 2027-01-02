@@ -16,6 +16,7 @@ You may create and edit only these paths:
 
 - `backend/src/main/java/com/courtbooking/booking/internal/series/**`
 - `backend/src/test/java/com/courtbooking/booking/internal/series/**`
+- The classes directly in `backend/src/main/java/com/courtbooking/booking/internal/` and their tests, with the same limits as in T-203
 - `frontend/src/app/features/admin/series/**`
 - `frontend/public/i18n/admin-series/**`
 

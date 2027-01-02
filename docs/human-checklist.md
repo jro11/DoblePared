@@ -23,9 +23,9 @@ The owner decided on 2026-12-22 to get the VM and the domain once the MVP works.
 ## Before phase 2
 
 - [ ] Application in the Mercado Pago developer panel, with Checkout Pro.
-- [ ] Test seller and test buyer accounts, and their credentials in `.env`. Never in the repository or in a chat with an agent.
-- [ ] Webhook with the event "Order (Mercado Pago)" to `/api/v1/webhooks/mercado-pago`, and its secret.
-- [ ] An account with an email provider and the domain verified (SPF, DKIM).
+- [ ] The **test** Access Token of that application in `.env`. Never in the repository or in a chat with an agent. Mercado Pago creates the test credentials with the application, and says that test accounts are not necessary to try an integration (read on 2027-01-02); create a test buyer only if T-201 needs it.
+- [ ] Webhook in test mode with the event "Order (Mercado Pago)" to `/api/v1/webhooks/mercado-pago`, and its secret in `.env`. It needs the HTTPS address of the tunnel of T-201, so it is done when that task starts.
+- [ ] An account with an email provider and the domain verified (SPF, DKIM). It does not block T-202, which is tested with Mailpit, only the first deployment that sends real emails.
 
 ## Before a real club or a real payment
 
