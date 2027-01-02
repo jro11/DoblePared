@@ -2,10 +2,13 @@ package com.courtbooking.notification.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Properties;
 import org.junit.jupiter.api.Test;
 
 class MailRendererTest {
@@ -13,22 +16,25 @@ class MailRendererTest {
     private final MailRenderer renderer = new MailRenderer();
 
     @Test
-    void ac0505_rendersAllTemplatesInSpanishAndEnglishWithSampleData() {
+    void ac_05_05_rendersAllTemplatesInSpanishAndEnglishWithSampleData() {
         List<SampleTemplate> templates = List.of(
                 new SampleTemplate("verify-email", baseAuthModel()),
                 new SampleTemplate("reset-password", baseAuthModel()),
                 new SampleTemplate("booking-confirmed", baseBookingModel()),
                 new SampleTemplate("booking-link", baseBookingModel()),
                 new SampleTemplate("booking-reminder", baseBookingModel()),
-                new SampleTemplate("booking-cancelled", cancelledModel("CUSTOMER", true)),
-                new SampleTemplate("booking-cancelled", cancelledModel("CLUB", false)),
+                new SampleTemplate("booking-cancelled", cancelledModel("CUSTOMER", true, false)),
+                new SampleTemplate("booking-cancelled", cancelledModel("CLUB", false, false)),
+                new SampleTemplate("booking-cancelled", cancelledModel("CUSTOMER", false, true)),
                 new SampleTemplate("late-payment-refunded", baseBookingModel()),
-                new SampleTemplate("refund-succeeded", refundModel(false)),
-                new SampleTemplate("refund-succeeded", refundModel(true)),
+                new SampleTemplate("refund-succeeded", refundModel(false, false)),
+                new SampleTemplate("refund-succeeded", refundModel(true, false)),
+                new SampleTemplate("refund-succeeded", refundModel(true, true)),
                 new SampleTemplate("club-new-booking", ownerBookingModel()),
-                new SampleTemplate("club-attention", attentionModel("REFUND_FAILED")),
-                new SampleTemplate("club-attention", attentionModel("CHARGEBACK")),
-                new SampleTemplate("club-attention", attentionModel("PROVIDER_PANEL_REFUND")));
+                new SampleTemplate("club-attention", attentionModel("REFUND_FAILED", false)),
+                new SampleTemplate("club-attention", attentionModel("CHARGEBACK", false)),
+                new SampleTemplate("club-attention", attentionModel("PROVIDER_PANEL_REFUND", false)),
+                new SampleTemplate("club-attention", attentionModel("PROVIDER_PANEL_REFUND", true)));
 
         for (SampleTemplate sample : templates) {
             RenderedEmail es = renderer.render(sample.type(), Locale.forLanguageTag("es"), sample.model());
@@ -43,7 +49,7 @@ class MailRendererTest {
     }
 
     @Test
-    void ac0506_escapesHtmlInCustomerClubAndCourtNames() {
+    void ac_05_06_escapesHtmlInCustomerClubAndCourtNames() {
         Map<String, Object> model = new LinkedHashMap<>(baseBookingModel());
         model.put("customerName", "<script>alert('xss')</script>");
         model.put("clubName", "<b>Club & \"Norte\"</b>");
@@ -61,13 +67,54 @@ class MailRendererTest {
     }
 
     @Test
+    void reminderUsesMatchDayInsteadOfTomorrowInBothLanguages() {
+        Map<String, Object> esModel = new LinkedHashMap<>(baseBookingModel());
+        esModel.put("dayFormatted", "domingo 10 de enero");
+        RenderedEmail es = renderer.render("booking-reminder", Locale.forLanguageTag("es"), esModel);
+        assertThat(es.subject()).contains("domingo 10 de enero").doesNotContainIgnoringCase("mañana");
+        assertThat(es.text()).contains("domingo 10 de enero").doesNotContainIgnoringCase("mañana");
+
+        Map<String, Object> enModel = new LinkedHashMap<>(baseBookingModel());
+        enModel.put("dayFormatted", "Sunday, January 10");
+        RenderedEmail en = renderer.render("booking-reminder", Locale.ENGLISH, enModel);
+        assertThat(en.subject()).contains("Sunday, January 10").doesNotContainIgnoringCase("tomorrow");
+        assertThat(en.text()).contains("Sunday, January 10").doesNotContainIgnoringCase("tomorrow");
+    }
+
+    @Test
+    void latePaymentSaysSlotNoLongerAvailableWithoutClaimingSomeoneElseTookIt() {
+        RenderedEmail es = renderer.render("late-payment-refunded", Locale.forLanguageTag("es"), baseBookingModel());
+        RenderedEmail en = renderer.render("late-payment-refunded", Locale.ENGLISH, baseBookingModel());
+        assertThat(es.text()).doesNotContainIgnoringCase("alguien más");
+        assertThat(en.text()).doesNotContainIgnoringCase("someone else");
+    }
+
+    @Test
+    void spanishTemplatesUseEmailNotCorreoAndChargebackUsesDepositLabel() {
+        RenderedEmail verify = renderer.render("verify-email", Locale.forLanguageTag("es"), baseAuthModel());
+        assertThat(verify.subject()).containsIgnoringCase("email").doesNotContainIgnoringCase("correo");
+        assertThat(verify.text()).containsIgnoringCase("email").doesNotContainIgnoringCase("correo");
+
+        RenderedEmail link = renderer.render("booking-link", Locale.forLanguageTag("es"), baseBookingModel());
+        assertThat(link.text()).doesNotContainIgnoringCase("correo");
+
+        RenderedEmail chargebackEs = renderer.render("club-attention", Locale.forLanguageTag("es"),
+                attentionModel("CHARGEBACK", false));
+        assertThat(chargebackEs.text()).contains("Seña pagada").doesNotContain("Devolución:");
+
+        RenderedEmail chargebackEn = renderer.render("club-attention", Locale.ENGLISH,
+                attentionModel("CHARGEBACK", false));
+        assertThat(chargebackEn.text()).contains("Deposit paid").doesNotContain("Refund:");
+    }
+
+    @Test
     void spanishAndEnglishMessageBundlesHaveIdenticalKeys() throws Exception {
-        java.util.Properties es = new java.util.Properties();
-        java.util.Properties en = new java.util.Properties();
+        Properties es = new Properties();
+        Properties en = new Properties();
         try (var inEs = MailRenderer.class.getResourceAsStream("/mail/messages_es.properties");
              var inEn = MailRenderer.class.getResourceAsStream("/mail/messages_en.properties")) {
-            es.load(new java.io.InputStreamReader(inEs, java.nio.charset.StandardCharsets.UTF_8));
-            en.load(new java.io.InputStreamReader(inEn, java.nio.charset.StandardCharsets.UTF_8));
+            es.load(new InputStreamReader(inEs, StandardCharsets.UTF_8));
+            en.load(new InputStreamReader(inEn, StandardCharsets.UTF_8));
         }
         assertThat(es.stringPropertyNames()).containsExactlyInAnyOrderElementsOf(en.stringPropertyNames());
     }
@@ -105,6 +152,7 @@ class MailRendererTest {
         m.put("clubPhone", "+54 351 400-1234");
         m.put("mapsUrl", "https://www.google.com/maps/search/?api=1&query=Av.+Col%C3%B3n+1234%2C+C%C3%B3rdoba");
         m.put("courtName", "Cancha 1");
+        m.put("dayFormatted", "domingo 10 de enero");
         m.put("dateTimeFormatted", "domingo 10 de enero, 19:30");
         m.put("timeRange", "19:30–21:00");
         m.put("totalFormatted", "$\u00A024.000");
@@ -113,21 +161,23 @@ class MailRendererTest {
         m.put("refundableUntilFormatted", "sábado 9 de enero, 19:30");
         m.put("manageUrl", "http://localhost:4200/reserva/AB23CD45?token=signed");
         m.put("clubUrl", "http://localhost:4200/c/club-demo");
-        m.put("adminUrl", "http://localhost:4200/admin/club-demo/agenda");
+        m.put("adminUrl", "http://localhost:4200/admin/01950000-0000-7000-8000-000000000001/agenda");
         return m;
     }
 
-    private static Map<String, Object> cancelledModel(String cancelledBy, boolean refunded) {
+    private static Map<String, Object> cancelledModel(String cancelledBy, boolean refunded, boolean alreadyRefunded) {
         Map<String, Object> m = new LinkedHashMap<>(baseBookingModel());
         m.put("cancelledBy", cancelledBy);
         m.put("refunded", refunded);
+        m.put("alreadyRefunded", alreadyRefunded);
         return m;
     }
 
-    private static Map<String, Object> refundModel(boolean fromProviderPanel) {
+    private static Map<String, Object> refundModel(boolean fromProviderPanel, boolean bookingCancelled) {
         Map<String, Object> m = new LinkedHashMap<>(baseBookingModel());
         m.put("amountFormatted", "$\u00A07.200");
         m.put("fromProviderPanel", fromProviderPanel);
+        m.put("bookingCancelled", bookingCancelled);
         return m;
     }
 
@@ -137,10 +187,11 @@ class MailRendererTest {
         return m;
     }
 
-    private static Map<String, Object> attentionModel(String reason) {
+    private static Map<String, Object> attentionModel(String reason, boolean bookingCancelled) {
         Map<String, Object> m = new LinkedHashMap<>(ownerBookingModel());
         m.put("reason", reason);
         m.put("amountFormatted", "$\u00A07.200");
+        m.put("bookingCancelled", bookingCancelled);
         return m;
     }
 
