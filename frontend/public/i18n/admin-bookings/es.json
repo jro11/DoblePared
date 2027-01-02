@@ -1,4 +1,40 @@
 {
   "title": "Reservas",
-  "heading": "Reservas del club"
+  "heading": "Reservas del club",
+  "loading": "Cargando reservas",
+  "errorTitle": "No pudimos cargar las reservas",
+  "errorDescription": "Revisá tu conexión o volvé a intentar en unos segundos.",
+  "filtersLabel": "Filtros de búsqueda",
+  "searchLabel": "Buscar por código, nombre, email o teléfono",
+  "searchPlaceholder": "Código, nombre, email o teléfono...",
+  "searchAction": "Buscar",
+  "fromLabel": "Desde",
+  "toLabel": "Hasta",
+  "statusLabel": "Estado",
+  "clearFilters": "Limpiar filtros",
+  "dateRangeInvalid": "La fecha Hasta debe ser igual o posterior a Desde.",
+  "resultsCount": {
+    "one": "1 resultado",
+    "many": "{{count}} resultados",
+    "empty": "Sin resultados"
+  },
+  "table": {
+    "caption": "Listado de reservas del club",
+    "dateTime": "Fecha y hora",
+    "court": "Cancha",
+    "customer": "Cliente / motivo",
+    "status": "Estado",
+    "amount": "Importe",
+    "action": "Detalle",
+    "openDetail": "Ver detalle",
+    "openDetailAria": "Ver detalle de {{name}}, {{time}}",
+    "balancePaid": "Saldo cobrado",
+    "depositPaid": "Seña {{amount}}"
+  },
+  "empty": {
+    "noResultsTitle": "No encontramos reservas con esos filtros",
+    "noResultsDescription": "Probá cambiar la búsqueda, las fechas o los estados seleccionados.",
+    "noBookingsTitle": "Todavía no hay reservas registradas",
+    "noBookingsDescription": "Cuando entren reservas online o cargues turnos manuales desde la agenda, van a aparecer acá."
+  }
 }

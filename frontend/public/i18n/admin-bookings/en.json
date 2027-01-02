@@ -1,4 +1,40 @@
 {
   "title": "Bookings",
-  "heading": "Club bookings"
+  "heading": "Club bookings",
+  "loading": "Loading bookings",
+  "errorTitle": "We couldn't load the bookings",
+  "errorDescription": "Check your connection or try again in a few seconds.",
+  "filtersLabel": "Search filters",
+  "searchLabel": "Search by reference, name, email or phone",
+  "searchPlaceholder": "Reference, name, email or phone...",
+  "searchAction": "Search",
+  "fromLabel": "From",
+  "toLabel": "To",
+  "statusLabel": "Status",
+  "clearFilters": "Clear filters",
+  "dateRangeInvalid": "The To date must be on or after the From date.",
+  "resultsCount": {
+    "one": "1 result",
+    "many": "{{count}} results",
+    "empty": "No results"
+  },
+  "table": {
+    "caption": "Club bookings list",
+    "dateTime": "Date & time",
+    "court": "Court",
+    "customer": "Customer / reason",
+    "status": "Status",
+    "amount": "Amount",
+    "action": "Details",
+    "openDetail": "View details",
+    "openDetailAria": "View details for {{name}}, {{time}}",
+    "balancePaid": "Balance paid",
+    "depositPaid": "Deposit {{amount}}"
+  },
+  "empty": {
+    "noResultsTitle": "No bookings match these filters",
+    "noResultsDescription": "Try adjusting your search query, date range, or status filters.",
+    "noBookingsTitle": "No bookings yet",
+    "noBookingsDescription": "Online bookings and manual entries from the agenda will show up here."
+  }
 }
