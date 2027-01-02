@@ -42,8 +42,9 @@ Each journey runs four times: 390 and 1280 px, in Spanish and in English, with t
 | `payment` | A real booking made through the API, the simulated checkout, paying (confirmed) and rejecting (redirect to schedule) | Booking, payments, `/dev/checkout` |
 | `booking` | Full booking flow from `/clubes` and `/c/club-demo` through `/reservar`, simulated payment, `/reserva/:ref/estado` confirmation, `/reserva/:ref` detail, and cancellation | Booking screens, checkout, status, detail, cancellation |
 | `payment-exits` | Back-link arrows across club, `/reservar`, `/ingresar`, and `/reserva/:ref`, plus all three payment exits (declined card, cancelled in simulator, cancelled while waiting) and hiding club balance on cancelled bookings | Back links, unpaid cancellation, `/dev/checkout`, `/reserva/:ref/estado`, `/reserva/:ref` |
+| `admin-agenda` | Owner sign-in to `/admin/:clubId/agenda`, creating a manual booking, side panel note and cancellation with refund preview, and searching in `/admin/:clubId/reservas` | Admin agenda, manual booking dialog, detail drawer, bookings table |
 
-Not covered, because it does not exist yet on `develop`: the account screens, the home page, the panel of the club and the emails.
+Not covered, because it does not exist yet on `develop`: the account screens, the home page, the rest of the club panel (series, stats, settings) and the emails.
 
 **Your feature is not in the table?** Add `.claude/skills/verify/journeys/<feature>.mjs` and its row here, and take it out of the list above. Copy the shape of `clubs.mjs`: a function that receives `page`, `api` (calls the API with the cookies of the browser), `shot(name)`, `expect`, `lang` and `width`. Go the way a person goes, with clicks and not with addresses, and take a screenshot of each screen you changed.
 
