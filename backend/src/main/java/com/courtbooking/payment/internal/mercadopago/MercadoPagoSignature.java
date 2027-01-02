@@ -26,13 +26,14 @@ final class MercadoPagoSignature {
     }
 
     static boolean isValid(String header, String requestId, String dataId, String secret) {
+        String key = secret.strip();
         String ts = part(header, "ts");
         String signature = part(header, "v1");
-        if (secret.isBlank() || ts.isEmpty() || signature.isEmpty()) {
+        if (key.isEmpty() || ts.isEmpty() || signature.isEmpty()) {
             return false;
         }
-        return matches(signature, secret, dataId, requestId, ts)
-                || matches(signature, secret, dataId.toLowerCase(Locale.ROOT), requestId, ts);
+        return matches(signature, key, dataId, requestId, ts)
+                || matches(signature, key, dataId.toLowerCase(Locale.ROOT), requestId, ts);
     }
 
     private static String part(String header, String name) {

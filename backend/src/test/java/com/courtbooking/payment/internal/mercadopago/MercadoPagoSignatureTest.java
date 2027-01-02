@@ -50,6 +50,13 @@ class MercadoPagoSignatureTest {
         assertThat(isValid(header, REQUEST, ORDER)).isFalse();
     }
 
+    /** A secret pasted into a settings file often brings a space or a line break with it. */
+    @Test
+    void ac_04_02_theSpacesAroundTheSecretDoNotCount() {
+        assertThat(MercadoPagoSignature.isValid(header(SECRET, ORDER, REQUEST, TS), REQUEST, ORDER,
+                " " + SECRET + "\n")).isTrue();
+    }
+
     @Test
     void ac_04_02_withoutASecretNothingIsValid() {
         assertThat(MercadoPagoSignature.isValid("ts=1,v1=00", REQUEST, ORDER, "")).isFalse();
