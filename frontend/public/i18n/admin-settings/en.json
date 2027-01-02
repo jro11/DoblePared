@@ -1,7 +1,92 @@
 {
+  "common": {
+    "timezoneLabel": "Club time zone: {{timezone}}",
+    "nextDaySuffix": "(next day)",
+    "nextDayShort": "(+1)",
+    "edit": "Edit",
+    "delete": "Delete",
+    "saveChanges": "Save changes",
+    "discardChanges": "Discard changes",
+    "saving": "Saving…",
+    "notSpecified": "Not specified",
+    "enabled": "Enabled",
+    "disabled": "Disabled"
+  },
+  "weekdays": {
+    "full": {
+      "1": "Monday",
+      "2": "Tuesday",
+      "3": "Wednesday",
+      "4": "Thursday",
+      "5": "Friday",
+      "6": "Saturday",
+      "7": "Sunday"
+    },
+    "short": {
+      "1": "Mon",
+      "2": "Tue",
+      "3": "Wed",
+      "4": "Thu",
+      "5": "Fri",
+      "6": "Sat",
+      "7": "Sun"
+    }
+  },
   "club": {
     "title": "Club settings",
-    "heading": "Club details and policy"
+    "heading": "Club details and policy",
+    "subtitle": "Public club information and rules for deposits, cancellations, and booking windows.",
+    "currencyLabel": "Currency: {{currency}}",
+    "errorTitle": "We couldn't load club settings",
+    "emptyTitle": "We couldn't find the club details",
+    "emptyDescription": "Try again or choose another club from the panel.",
+    "sections": {
+      "details": "Club details",
+      "detailsHelp": "Shown on the public club page and booking confirmations.",
+      "policy": "Booking policy",
+      "policyHelp": "Changes apply to new bookings only; existing bookings keep their original terms.",
+      "loyalty": "Returning player benefit",
+      "loyaltyHelp": "Reward registered players who complete bookings at the club with a reduced deposit."
+    },
+    "fields": {
+      "name": "Club name",
+      "address": "Address",
+      "city": "City",
+      "phone": "Phone",
+      "phoneHelp": "Optional. Shown on the public club page.",
+      "description": "Description",
+      "descriptionHelp": "Optional. Up to 1000 characters.",
+      "depositPercent": "Deposit (%)",
+      "holdMinutes": "Payment hold duration (minutes)",
+      "cancellationDeadlineHours": "Refundable cancellation deadline (hours)",
+      "guestBookingWindowDays": "Guest booking window (days)",
+      "memberBookingWindowDays": "Registered player booking window (days)",
+      "loyaltyEnabled": "Enable reduced deposit for returning players",
+      "loyaltyEnabledHelp": "Applied automatically to registered players who reach the minimum.",
+      "loyaltyMinCompleted": "Completed bookings required",
+      "loyaltyDepositPercent": "Reduced deposit (%)"
+    },
+    "examples": {
+      "deposit": "At {{percent}} %, a {{price}} booking requires a {{deposit}} deposit.",
+      "hold": "The time slot stays held for {{minutes}} minutes while the player pays the deposit.",
+      "cancellation": "Cancelling at least {{hours}} h before the booking refunds the deposit.",
+      "cancellationZero": "Cancelling any time before the booking starts refunds the deposit.",
+      "guestWindow": "Guests without an account can book up to {{days}} days ahead.",
+      "memberWindow": "Registered players can book up to {{days}} days ahead.",
+      "loyaltyMin": "After {{count}} completed bookings at the club, the player gets the reduced deposit.",
+      "loyaltyDeposit": "At {{percent}} %, a {{price}} booking requires a {{deposit}} reduced deposit."
+    },
+    "validation": {
+      "required": "This field is required.",
+      "minLength": "Enter at least {{min}} characters.",
+      "maxLength": "Must be at most {{max}} characters.",
+      "range": "Enter a whole number between {{min}} and {{max}}.",
+      "memberWindowAtLeastGuest": "Must be at least {{min}} days (greater than or equal to the guest window).",
+      "loyaltyDepositAtMostNormal": "Must be at most {{max}} % (less than or equal to the normal deposit)."
+    },
+    "toasts": {
+      "saved": "Club details and policy saved."
+    }
   },
   "courts": {
     "title": "Courts",
@@ -13,7 +98,84 @@
   },
   "prices": {
     "title": "Prices",
-    "heading": "Pricing rules"
+    "heading": "Pricing rules",
+    "subtitle": "Set prices by court, weekday, and time range. When multiple rules match, higher priority wins, then court-specific, then shorter range.",
+    "newRule": "New rule",
+    "rulesHeading": "Active rules",
+    "rulesCount": "{{count}} rules",
+    "allCourts": "All courts",
+    "inactiveCourtOption": "{{name}} (inactive)",
+    "priorityBadge": "Priority {{priority}}",
+    "editingBadge": "Editing",
+    "errorTitle": "We couldn't load pricing rules",
+    "emptyTitle": "No pricing rules yet",
+    "emptyDescription": "Create at least one rule so the club's time slots can be booked.",
+    "presets": {
+      "weekdays": "Mon to Fri",
+      "weekend": "Sat & Sun",
+      "allDays": "Every day"
+    },
+    "editor": {
+      "createTitle": "New pricing rule",
+      "editTitle": "Edit pricing rule",
+      "livePreviewHint": "The weekly preview below already reflects this rule before saving.",
+      "createSubmit": "Create rule",
+      "saveChanges": "Save rule"
+    },
+    "fields": {
+      "name": "Rule name",
+      "namePlaceholder": "e.g. Weekday evening rate",
+      "court": "Court",
+      "courtHelp": "Choose a specific court or leave it for all courts.",
+      "price": "Slot price (ARS)",
+      "pricePlaceholder": "e.g. 32.000",
+      "priceHelp": "Enter the amount in pesos. Examples: 32.000 or 32.050,50.",
+      "pricePreviewOnly": "Parsed amount: {{price}}.",
+      "pricePreviewWithDeposit": "Parsed amount: {{price}} · Deposit ({{percent}} %): {{deposit}}.",
+      "priority": "Priority",
+      "priorityHelp": "Whole number from 0 to 100. Higher numbers take precedence.",
+      "weekdays": "Weekdays",
+      "startsAt": "From",
+      "endsAt": "To",
+      "endsAtHelp": "You can pick hours after midnight up to 06:00 (next day)."
+    },
+    "validation": {
+      "nameRequired": "Enter a name for the rule.",
+      "nameMaxLength": "Name must be at most 60 characters.",
+      "priceRequired": "Enter a price.",
+      "pricePositive": "Price must be greater than zero.",
+      "priceTooLarge": "Price exceeds the maximum allowed.",
+      "priceInvalid": "Check the amount format. Use e.g. 32.000, 32000, or 32.050,50.",
+      "priorityRange": "Enter a whole number between 0 and 100.",
+      "weekdaysRequired": "Choose at least one weekday.",
+      "endAfterStart": "End time must be after start time."
+    },
+    "preview": {
+      "heading": "Weekly preview",
+      "subtitle": "Each time slot shows its resulting price with the saved rules.",
+      "subtitleDraft": "Showing time slots with the rule you are editing before saving.",
+      "draftActiveBadge": "Unsaved preview",
+      "courtLabel": "Court to preview",
+      "noCourtsTitle": "No courts to preview",
+      "noCourtsDescription": "Create a court first to preview available time slots.",
+      "closed": "Closed",
+      "closedDayBody": "The club is closed on this day.",
+      "noSlotsForLength": "No slot fits within the opening hours.",
+      "notBookable": "Can't be booked",
+      "unsavedChange": "Unsaved change"
+    },
+    "deleteDialog": {
+      "title": "Delete pricing rule",
+      "description": "This removes the rule from future availability lookups.",
+      "existingBookingsNote": "Existing bookings keep their original price and deposit.",
+      "confirm": "Delete rule",
+      "deleting": "Deleting…"
+    },
+    "toasts": {
+      "created": "Pricing rule created.",
+      "updated": "Pricing rule updated.",
+      "deleted": "Pricing rule deleted."
+    }
   },
   "team": {
     "title": "Team",

@@ -2,6 +2,8 @@ import { Routes } from '@angular/router';
 import { provideTranslocoScope } from '@jsverse/transloco';
 import { clubOwnerGuard } from '../../../core/guards/club-owner.guard';
 import { PlaceholderPageComponent } from '../../../shared/ui/placeholder-page/placeholder-page.component';
+import { AdminSettingsClubPageComponent } from './admin-settings-club-page.component';
+import { AdminSettingsPricesPageComponent } from './admin-settings-prices-page.component';
 
 export const ADMIN_SETTINGS_ROUTES: Routes = [
   {
@@ -16,8 +18,7 @@ export const ADMIN_SETTINGS_ROUTES: Routes = [
       {
         path: 'club',
         title: 'admin-settings:club.title',
-        component: PlaceholderPageComponent,
-        data: { headingKey: 'admin-settings.club.heading' },
+        component: AdminSettingsClubPageComponent,
       },
       {
         path: 'canchas',
@@ -34,8 +35,7 @@ export const ADMIN_SETTINGS_ROUTES: Routes = [
       {
         path: 'precios',
         title: 'admin-settings:prices.title',
-        component: PlaceholderPageComponent,
-        data: { headingKey: 'admin-settings.prices.heading' },
+        component: AdminSettingsPricesPageComponent,
       },
       {
         path: 'equipo',

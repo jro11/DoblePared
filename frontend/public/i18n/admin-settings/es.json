@@ -1,7 +1,92 @@
 {
+  "common": {
+    "timezoneLabel": "Zona horaria del club: {{timezone}}",
+    "nextDaySuffix": "(del día siguiente)",
+    "nextDayShort": "(+1)",
+    "edit": "Editar",
+    "delete": "Eliminar",
+    "saveChanges": "Guardar cambios",
+    "discardChanges": "Descartar cambios",
+    "saving": "Guardando…",
+    "notSpecified": "Sin especificar",
+    "enabled": "Activada",
+    "disabled": "Desactivada"
+  },
+  "weekdays": {
+    "full": {
+      "1": "Lunes",
+      "2": "Martes",
+      "3": "Miércoles",
+      "4": "Jueves",
+      "5": "Viernes",
+      "6": "Sábado",
+      "7": "Domingo"
+    },
+    "short": {
+      "1": "Lun",
+      "2": "Mar",
+      "3": "Mié",
+      "4": "Jue",
+      "5": "Vie",
+      "6": "Sáb",
+      "7": "Dom"
+    }
+  },
   "club": {
     "title": "Configuración del club",
-    "heading": "Datos y política del club"
+    "heading": "Datos y política del club",
+    "subtitle": "Información pública del club y reglas para señas, cancelaciones y anticipación.",
+    "currencyLabel": "Moneda: {{currency}}",
+    "errorTitle": "No pudimos cargar la configuración del club",
+    "emptyTitle": "No encontramos los datos del club",
+    "emptyDescription": "Volvé a intentar o elegí otro club desde el panel.",
+    "sections": {
+      "details": "Datos del club",
+      "detailsHelp": "Estos datos se muestran en la página pública del club y en las confirmaciones.",
+      "policy": "Política de reservas",
+      "policyHelp": "Cada cambio aplica a reservas nuevas; las reservas ya creadas mantienen sus condiciones.",
+      "loyalty": "Beneficio para clientes frecuentes",
+      "loyaltyHelp": "Premiá a jugadores registrados que completan turnos en el club con una seña reducida."
+    },
+    "fields": {
+      "name": "Nombre del club",
+      "address": "Dirección",
+      "city": "Ciudad",
+      "phone": "Teléfono",
+      "phoneHelp": "Opcional. Se muestra en la página del club.",
+      "description": "Descripción",
+      "descriptionHelp": "Opcional. Hasta 1000 caracteres.",
+      "depositPercent": "Seña (%)",
+      "holdMinutes": "Tiempo de retención para pagar (minutos)",
+      "cancellationDeadlineHours": "Anticipación para devolver la seña (horas)",
+      "guestBookingWindowDays": "Anticipación para invitados (días)",
+      "memberBookingWindowDays": "Anticipación para jugadores con cuenta (días)",
+      "loyaltyEnabled": "Activar seña reducida para clientes frecuentes",
+      "loyaltyEnabledHelp": "Se aplica automáticamente a jugadores con cuenta que alcancen el mínimo.",
+      "loyaltyMinCompleted": "Reservas completadas requeridas",
+      "loyaltyDepositPercent": "Seña reducida (%)"
+    },
+    "examples": {
+      "deposit": "Con {{percent}} %, un turno de {{price}} tiene una seña de {{deposit}}.",
+      "hold": "El horario queda retenido {{minutes}} minutos mientras el jugador paga la seña.",
+      "cancellation": "Si cancela al menos {{hours}} h antes del turno, se devuelve la seña.",
+      "cancellationZero": "Si cancela antes de que empiece el turno, se devuelve la seña.",
+      "guestWindow": "Quien reserva sin cuenta puede elegir horarios hasta {{days}} días adelante.",
+      "memberWindow": "Quien tiene cuenta puede elegir horarios hasta {{days}} días adelante.",
+      "loyaltyMin": "Después de {{count}} reservas completadas en el club, accede a la seña reducida.",
+      "loyaltyDeposit": "Con {{percent}} %, un turno de {{price}} tiene una seña reducida de {{deposit}}."
+    },
+    "validation": {
+      "required": "Completá este campo.",
+      "minLength": "Escribí al menos {{min}} caracteres.",
+      "maxLength": "No puede superar {{max}} caracteres.",
+      "range": "Ingresá un número entero entre {{min}} y {{max}}.",
+      "memberWindowAtLeastGuest": "Debe ser al menos {{min}} días (igual o mayor a la anticipación para invitados).",
+      "loyaltyDepositAtMostNormal": "Debe ser como máximo {{max}} % (igual o menor a la seña normal)."
+    },
+    "toasts": {
+      "saved": "Guardamos los datos y la política del club."
+    }
   },
   "courts": {
     "title": "Canchas",
@@ -13,7 +98,84 @@
   },
   "prices": {
     "title": "Precios",
-    "heading": "Reglas de precios"
+    "heading": "Reglas de precios",
+    "subtitle": "Definí precios por cancha, día y franja horaria. Si dos reglas coinciden, gana mayor prioridad, luego cancha específica y después la franja más corta.",
+    "newRule": "Nueva regla",
+    "rulesHeading": "Reglas activas",
+    "rulesCount": "{{count}} reglas",
+    "allCourts": "Todas las canchas",
+    "inactiveCourtOption": "{{name}} (inactiva)",
+    "priorityBadge": "Prioridad {{priority}}",
+    "editingBadge": "Editando",
+    "errorTitle": "No pudimos cargar las reglas de precios",
+    "emptyTitle": "Todavía no hay reglas de precios",
+    "emptyDescription": "Creá al menos una regla para que los horarios del club se puedan reservar.",
+    "presets": {
+      "weekdays": "Lun a Vie",
+      "weekend": "Sáb y Dom",
+      "allDays": "Todos los días"
+    },
+    "editor": {
+      "createTitle": "Nueva regla de precio",
+      "editTitle": "Editar regla de precio",
+      "livePreviewHint": "La vista previa semanal de abajo ya muestra el resultado de esta regla antes de guardar.",
+      "createSubmit": "Crear regla",
+      "saveChanges": "Guardar regla"
+    },
+    "fields": {
+      "name": "Nombre de la regla",
+      "namePlaceholder": "Ej.: Tarifa noche entre semana",
+      "court": "Cancha",
+      "courtHelp": "Elegí una cancha puntual o dejala para todas.",
+      "price": "Precio del turno (ARS)",
+      "pricePlaceholder": "Ej.: 32.000",
+      "priceHelp": "Ingresá el monto en pesos. Ej.: 32.000 o 32.050,50.",
+      "pricePreviewOnly": "Monto interpretado: {{price}}.",
+      "pricePreviewWithDeposit": "Monto interpretado: {{price}} · Seña ({{percent}} %): {{deposit}}.",
+      "priority": "Prioridad",
+      "priorityHelp": "Número entero de 0 a 100. Un valor mayor gana sobre otros.",
+      "weekdays": "Días de la semana",
+      "startsAt": "Desde",
+      "endsAt": "Hasta",
+      "endsAtHelp": "Podés elegir horarios después de medianoche hasta las 06:00 (del día siguiente)."
+    },
+    "validation": {
+      "nameRequired": "Escribí un nombre para la regla.",
+      "nameMaxLength": "El nombre no puede superar 60 caracteres.",
+      "priceRequired": "Ingresá un precio.",
+      "pricePositive": "El precio debe ser mayor a cero.",
+      "priceTooLarge": "El precio supera el máximo permitido.",
+      "priceInvalid": "Revisá el formato del monto. Usá por ejemplo 32.000, 32000 o 32.050,50.",
+      "priorityRange": "Ingresá un número entero entre 0 y 100.",
+      "weekdaysRequired": "Elegí al menos un día de la semana.",
+      "endAfterStart": "El horario de fin debe ser posterior al de inicio."
+    },
+    "preview": {
+      "heading": "Vista previa semanal",
+      "subtitle": "Cada horario muestra el precio final con las reglas guardadas.",
+      "subtitleDraft": "Mostrando los horarios con la regla que estás editando antes de guardar.",
+      "draftActiveBadge": "Vista previa sin guardar",
+      "courtLabel": "Cancha para previsualizar",
+      "noCourtsTitle": "No hay canchas para mostrar",
+      "noCourtsDescription": "Creá una cancha primero para ver los horarios disponibles.",
+      "closed": "Cerrado",
+      "closedDayBody": "El club está cerrado este día.",
+      "noSlotsForLength": "No entra ningún turno en el horario de apertura.",
+      "notBookable": "No se puede reservar",
+      "unsavedChange": "Cambio sin guardar"
+    },
+    "deleteDialog": {
+      "title": "Eliminar regla de precio",
+      "description": "Esta acción quita la regla de las próximas búsquedas de disponibilidad.",
+      "existingBookingsNote": "Las reservas que ya existen conservan su precio y su seña.",
+      "confirm": "Eliminar regla",
+      "deleting": "Eliminando…"
+    },
+    "toasts": {
+      "created": "Creamos la regla de precio.",
+      "updated": "Actualizamos la regla de precio.",
+      "deleted": "Eliminamos la regla de precio."
+    }
   },
   "team": {
     "title": "Equipo",
