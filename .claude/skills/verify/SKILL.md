@@ -42,6 +42,7 @@ Each journey runs four times: 390 and 1280 px, in Spanish and in English, with t
 | `payment` | A real booking made through the API, the simulated checkout, paying (confirmed) and rejecting (redirect to schedule) | Booking, payments, `/dev/checkout` |
 | `booking` | Full booking flow from `/clubes` and `/c/club-demo` through `/reservar`, simulated payment, `/reserva/:ref/estado` confirmation, `/reserva/:ref` detail, and cancellation | Booking screens, checkout, status, detail, cancellation |
 | `payment-exits` | Back-link arrows across club, `/reservar`, `/ingresar`, and `/reserva/:ref`, plus all three payment exits (declined card, cancelled in simulator, cancelled while waiting) and hiding club balance on cancelled bookings | Back links, unpaid cancellation, `/dev/checkout`, `/reserva/:ref/estado`, `/reserva/:ref` |
+| `admin-settings` | Admin settings for Club & policy and Prices with live weekly preview (OWNER edit + updated price visible on `/c/club-demo` + STAFF read-only) | Admin settings (`configuracion/club`, `configuracion/precios`) |
 
 Not covered, because it does not exist yet on `develop`: the account screens, the home page, the panel of the club and the emails.
 
