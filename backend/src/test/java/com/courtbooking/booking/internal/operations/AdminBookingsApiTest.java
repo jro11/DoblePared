@@ -584,6 +584,211 @@ class AdminBookingsApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.code").value("INVALID_STATUS_TRANSITION"));
     }
 
+    @Test
+    void balancePaidOnDisallowedStatusOrBlockReturnsInvalidStatusTransitionAndChangesNothing() throws Exception {
+        UUID cancelled = data.booking(club, court1).status(BookingStatus.CANCELLED)
+                .between(at(TODAY, "09:00"), at(TODAY, "10:30")).insert();
+        UUID expired = data.booking(club, court1).status(BookingStatus.EXPIRED)
+                .between(at(TODAY, "10:30"), at(TODAY, "12:00")).insert();
+        UUID pending = createOnlineHold(court2, at(TODAY.plusDays(1), "18:00"), "Paula", "paula@example.com");
+        UUID block = data.booking(club, court1).block()
+                .between(at(TODAY, "12:00"), at(TODAY, "13:30")).insert();
+
+        for (UUID id : List.of(cancelled, expired, pending, block)) {
+            for (boolean paid : List.of(true, false)) {
+                mvc.perform(as(patch("/api/v1/admin/clubs/" + club + "/bookings/" + id), staff)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"balancePaid\": " + paid + "}"))
+                        .andExpect(status().isConflict())
+                        .andExpect(jsonPath("$.code").value("INVALID_STATUS_TRANSITION"));
+            }
+            assertThat(jdbc.sql("SELECT balance_paid_at IS NULL FROM booking WHERE id = :id")
+                    .param("id", id).query(Boolean.class).single()).isTrue();
+        }
+        assertThat(count("audit_log")).isZero();
+
+        // Combined status + balancePaid uses resulting status: CONFIRMED -> COMPLETED + balancePaid=true succeeds after start.
+        UUID started = data.booking(club, court1).between(at(TODAY, "10:00"), at(TODAY, "11:30")).insert();
+        mvc.perform(as(patch("/api/v1/admin/clubs/" + club + "/bookings/" + started), staff)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status": "COMPLETED", "balancePaid": true}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.balancePaidAt").isNotEmpty());
+    }
+
+    @Test
+    void emptyPatchReturnsBookingWithoutWritingToBookingOrAuditLog() throws Exception {
+        UUID bookingId = data.booking(club, court1).between(at(TODAY, "10:00"), at(TODAY, "11:30")).insert();
+        int versionBefore = jdbc.sql("SELECT version FROM booking WHERE id = :id")
+                .param("id", bookingId).query(Integer.class).single();
+        Instant updatedBefore = jdbc.sql("SELECT updated_at FROM booking WHERE id = :id")
+                .param("id", bookingId).query(OffsetDateTime.class).single().toInstant();
+
+        clock.advance(Duration.ofMinutes(5));
+
+        mvc.perform(as(patch("/api/v1/admin/clubs/" + club + "/bookings/" + bookingId), staff)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(bookingId.toString()))
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+
+        int versionAfter = jdbc.sql("SELECT version FROM booking WHERE id = :id")
+                .param("id", bookingId).query(Integer.class).single();
+        Instant updatedAfter = jdbc.sql("SELECT updated_at FROM booking WHERE id = :id")
+                .param("id", bookingId).query(OffsetDateTime.class).single().toInstant();
+        assertThat(versionAfter).isEqualTo(versionBefore);
+        assertThat(updatedAfter).isEqualTo(updatedBefore);
+        assertThat(count("audit_log")).isZero();
+    }
+
+    @Test
+    void notesEmptyStringClearsBookingNotesMissingFieldKeepsThemAndEmptyBlockNotesIsValidationFailed() throws Exception {
+        UUID bookingId = data.booking(club, court1).between(at(TODAY, "10:00"), at(TODAY, "11:30")).insert();
+        jdbc.sql("UPDATE booking SET notes = 'Traer pelotas' WHERE id = :id").param("id", bookingId).update();
+
+        // Missing notes field keeps existing notes.
+        mvc.perform(as(patch("/api/v1/admin/clubs/" + club + "/bookings/" + bookingId), staff)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"balancePaid": true}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notes").value("Traer pelotas"));
+
+        // Empty string clears notes to null.
+        mvc.perform(as(patch("/api/v1/admin/clubs/" + club + "/bookings/" + bookingId), staff)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"notes": ""}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notes").doesNotExist());
+
+        assertThat(jdbc.sql("SELECT notes IS NULL FROM booking WHERE id = :id")
+                .param("id", bookingId).query(Boolean.class).single()).isTrue();
+
+        // Empty string on a BLOCK is VALIDATION_FAILED and preserves original notes.
+        UUID blockId = data.booking(club, court2).block().between(at(TODAY, "10:00"), at(TODAY, "11:00")).insert();
+        jdbc.sql("UPDATE booking SET notes = 'Mantenimiento' WHERE id = :id").param("id", blockId).update();
+
+        mvc.perform(as(patch("/api/v1/admin/clubs/" + club + "/bookings/" + blockId), staff)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"notes": ""}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_FAILED"));
+
+        String storedBlockNotes = jdbc.sql("SELECT notes FROM booking WHERE id = :id")
+                .param("id", blockId).query(String.class).single();
+        assertThat(storedBlockNotes).isEqualTo("Mantenimiento");
+    }
+
+    @Test
+    void clubCancelOnLiveHoldAndRunOutHoldHandlesOpenPaymentCorrectly() throws Exception {
+        // 1. Live hold cancelled by club: no payment arrived -> CANCELLED, no refund.
+        UUID liveHold = createOnlineHold(court1, at(TODAY.plusDays(1), "18:00"), "Clara", "clara@example.com");
+        mvc.perform(as(post("/api/v1/admin/clubs/" + club + "/bookings/" + liveHold + "/cancel"), staff)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"reason": "Cancha en obra"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.cancelledBy").value("CLUB"))
+                .andExpect(jsonPath("$.refund").doesNotExist());
+        assertThat(count("refund")).isZero();
+
+        // 2. Run-out hold (not yet expired by job) cancelled by club -> CANCELLED, no refund;
+        //    if late payment arrives afterwards, stays CANCELLED and creates one full CLUB_CANCELLED refund.
+        UUID runOutHold = createOnlineHold(court2, at(TODAY.plusDays(1), "19:00"), "Diego", "diego@example.com");
+        String orderId = jdbc.sql("SELECT provider_order_id FROM payment WHERE booking_id = :id")
+                .param("id", runOutHold).query(String.class).single();
+        clock.advance(Duration.ofMinutes(11));
+
+        mvc.perform(as(post("/api/v1/admin/clubs/" + club + "/bookings/" + runOutHold + "/cancel"), staff)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"reason": "Lluvia"}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.cancelledBy").value("CLUB"));
+        assertThat(count("refund")).isZero();
+
+        mvc.perform(post("/api/v1/dev/fake-payments/" + orderId + "/approve").with(csrf()))
+                .andExpect(status().isNoContent());
+
+        assertThat(statusOf(runOutHold)).isEqualTo("CANCELLED");
+        assertThat(count("refund")).isOne();
+        assertThat(jdbc.sql("SELECT reason FROM refund").query(String.class).single()).isEqualTo("CLUB_CANCELLED");
+        assertThat(jdbc.sql("SELECT amount_cents FROM refund").query(Long.class).single()).isEqualTo(720_000L);
+    }
+
+    @Test
+    void changingAndCancellingClubBBookingViaClubAUrlReturns404WithoutModifyingClubB() throws Exception {
+        UUID otherBooking = data.booking(otherClub, otherCourt)
+                .between(at(TODAY, "09:00"), at(TODAY, "10:30")).insert();
+        jdbc.sql("UPDATE booking SET notes = 'Original B' WHERE id = :id").param("id", otherBooking).update();
+        int versionBefore = jdbc.sql("SELECT version FROM booking WHERE id = :id")
+                .param("id", otherBooking).query(Integer.class).single();
+
+        mvc.perform(as(patch("/api/v1/admin/clubs/" + club + "/bookings/" + otherBooking), staff)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"status": "NO_SHOW", "balancePaid": true, "notes": "Tampered"}
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+
+        mvc.perform(as(post("/api/v1/admin/clubs/" + club + "/bookings/" + otherBooking + "/cancel"), staff)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"reason": "Tampered"}
+                                """))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+
+        assertThat(statusOf(otherBooking)).isEqualTo("CONFIRMED");
+        assertThat(jdbc.sql("SELECT notes FROM booking WHERE id = :id")
+                .param("id", otherBooking).query(String.class).single()).isEqualTo("Original B");
+        assertThat(jdbc.sql("SELECT version FROM booking WHERE id = :id")
+                .param("id", otherBooking).query(Integer.class).single()).isEqualTo(versionBefore);
+        assertThat(jdbc.sql("SELECT count(*) FROM audit_log WHERE club_id = :clubId")
+                .param("clubId", otherClub).query(Long.class).single()).isZero();
+        assertThat(count("audit_log")).isZero();
+    }
+
+    @Test
+    void agendaDayBoundariesPlaceAfterMidnightBlocksAccordingToPreviousDayClosingTime() throws Exception {
+        // Saturday 2027-01-09 closes at 01:30 (1530); Sunday 2027-01-10 is closed.
+        LocalDate saturday = TODAY.plusDays(1);
+        LocalDate sunday = TODAY.plusDays(2);
+
+        // Block 1: Sunday 00:00 -> 01:00 (completely within Saturday's after-midnight window).
+        UUID shortBlock = data.booking(club, court1).block()
+                .between(at(sunday, "00:00"), at(sunday, "01:00")).insert();
+        // Block 2: Sunday 00:00 -> 03:00 (crosses 01:30 into Sunday's agenda day).
+        UUID spanningBlock = data.booking(club, court2).block()
+                .between(at(sunday, "00:00"), at(sunday, "03:00")).insert();
+
+        // Saturday includes both blocks.
+        mvc.perform(as(get("/api/v1/admin/clubs/" + club + "/agenda").queryParam("date", saturday.toString()), staff))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bookings[?(@.id=='" + shortBlock + "')]", hasSize(1)))
+                .andExpect(jsonPath("$.bookings[?(@.id=='" + spanningBlock + "')]", hasSize(1)));
+
+        // Sunday includes only the 00:00-03:00 block, NOT the 00:00-01:00 block.
+        mvc.perform(as(get("/api/v1/admin/clubs/" + club + "/agenda").queryParam("date", sunday.toString()), staff))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bookings[?(@.id=='" + shortBlock + "')]", hasSize(0)))
+                .andExpect(jsonPath("$.bookings[?(@.id=='" + spanningBlock + "')]", hasSize(1)));
+    }
+
     private record AuditEntry(UUID actorUserId, String action, String entityType, UUID entityId,
                               String data, Instant createdAt) {
     }

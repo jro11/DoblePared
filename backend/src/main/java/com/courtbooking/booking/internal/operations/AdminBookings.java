@@ -69,6 +69,8 @@ class AdminBookings {
     private static final Duration MAX_MANUAL_DURATION = Duration.ofHours(6);
     private static final Duration MAX_BLOCK_DURATION = Duration.ofHours(24);
     private static final Duration CORRECTION_WINDOW = Duration.ofDays(7);
+    private static final Set<BookingStatus> BALANCE_PAID_STATUSES =
+            Set.of(BookingStatus.CONFIRMED, BookingStatus.COMPLETED, BookingStatus.NO_SHOW);
     private static final long MAX_PRICE_CENTS = 10_000_000_000L;
     private static final int MINUTES_PER_DAY = 1440;
 
@@ -239,6 +241,12 @@ class AdminBookings {
     @Transactional
     BookingDetail updateBooking(UUID clubId, UUID bookingId, UpdateCommand command) {
         clubAccess.require(clubId, ClubRole.STAFF);
+        if (command.status() == null && command.balancePaid() == null && command.notes() == null) {
+            BookingRow booking = store.find(bookingId, clubId)
+                    .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
+            return toDetail(booking, indexCourts(directory.courts(clubId, true)));
+        }
+
         String normalizedNotes = command.notes() == null ? null : normalizeOptionalText(command.notes(), 500);
 
         BookingRow booking = store.lock(bookingId, clubId)
@@ -253,7 +261,13 @@ class AdminBookings {
             applyStatusChange(booking, requestedStatus);
         }
 
+        BookingStatus resultingStatus = requestedStatus != null ? requestedStatus : booking.status();
         boolean updateBalancePaid = command.balancePaid() != null;
+        if (updateBalancePaid
+                && (booking.kind() == BookingKind.BLOCK || !BALANCE_PAID_STATUSES.contains(resultingStatus))) {
+            throw new ApiException(ErrorCode.INVALID_STATUS_TRANSITION);
+        }
+
         Instant balancePaidAt = Boolean.TRUE.equals(command.balancePaid())
                 ? (booking.balancePaidAt() != null ? booking.balancePaidAt() : clock.instant())
                 : null;
