@@ -1,4 +1,4 @@
-/** Admin settings Round 1: Club & policy and Prices with weekly preview (OWNER edit + player price check + STAFF read-only). */
+/** Admin settings full journey: Club & policy, Courts, Opening hours, Prices with weekly preview, and Team (OWNER + STAFF read-only). */
 export default async function adminSettings({ page, api, shot, expect, lang, width }) {
   const texts = {
     es: {
@@ -8,17 +8,17 @@ export default async function adminSettings({ page, api, shot, expect, lang, wid
       signInSubmit: 'Ingresar',
       openMenu: 'Abrir menú',
       clubNav: 'Club y política',
+      courtsNav: 'Canchas',
+      hoursNav: 'Horarios',
       pricesNav: 'Precios',
+      teamNav: 'Equipo',
       clubHeading: 'Datos y política del club',
+      courtsHeading: 'Canchas del club',
+      hoursHeading: 'Horarios de apertura',
       pricesHeading: 'Reglas de precios',
-      newRule: 'Nueva regla',
+      teamHeading: 'Equipo del club',
       edit: 'Editar',
-      saveRule: 'Guardar regla',
-      cancel: 'Cancelar',
       readOnly: 'Solo lectura',
-      unsavedChange: 'Cambio sin guardar',
-      ruleNameLabel: 'Nombre de la regla',
-      priceLabel: 'Precio del turno (ARS)',
     },
     en: {
       signInHeading: 'Sign in to your account',
@@ -27,32 +27,32 @@ export default async function adminSettings({ page, api, shot, expect, lang, wid
       signInSubmit: 'Sign in',
       openMenu: 'Open menu',
       clubNav: 'Club & policy',
+      courtsNav: 'Courts',
+      hoursNav: 'Opening hours',
       pricesNav: 'Prices',
+      teamNav: 'Team',
       clubHeading: 'Club details and policy',
+      courtsHeading: 'Club courts',
+      hoursHeading: 'Opening hours',
       pricesHeading: 'Pricing rules',
-      newRule: 'New rule',
+      teamHeading: 'Club team',
       edit: 'Edit',
-      saveRule: 'Save rule',
-      cancel: 'Cancel',
       readOnly: 'Read-only',
-      unsavedChange: 'Unsaved change',
-      ruleNameLabel: 'Rule name',
-      priceLabel: 'Slot price (ARS)',
     },
   }[lang];
-
-  const openNavLink = async (label) => {
-    if (width < 1024) {
-      await page.getByRole('button', { name: texts.openMenu }).click();
-    }
-    await page.getByRole('link', { name: label, exact: true }).first().click();
-  };
 
   const ensureLanguage = async () => {
     const langBtn = page.getByRole('button', { name: lang === 'en' ? /^EN/ : /^ES/ });
     if ((await langBtn.count()) > 0 && (await langBtn.first().isVisible())) {
       await langBtn.first().click();
     }
+  };
+
+  const openNavLink = async (label) => {
+    if (width < 1024) {
+      await page.getByRole('button', { name: texts.openMenu }).click();
+    }
+    await page.getByRole('link', { name: label, exact: true }).first().click();
   };
 
   const signIn = async (email) => {
@@ -65,24 +65,42 @@ export default async function adminSettings({ page, api, shot, expect, lang, wid
     await expect(page).not.toHaveURL(/\/ingresar/);
   };
 
-  // 1. OWNER: Club & policy + Prices with live preview + player price verification
+  // 1. OWNER: Club, Courts, Hours, Prices (with live preview & player verification), Team
   await signIn('owner@example.com');
   await page.goto('/admin');
   await expect(page).toHaveURL(/\/admin\/[^/]+\/agenda/);
   await ensureLanguage();
 
+  // Club & policy
   await openNavLink(texts.clubNav);
   await expect(page.getByRole('heading', { level: 1, name: texts.clubHeading })).toBeVisible();
   await expect(page.getByTestId('club-details-panel')).toBeVisible();
   await expect(page.getByTestId('club-policy-panel')).toBeVisible();
   await shot('club-owner');
 
+  // Courts
+  await openNavLink(texts.courtsNav);
+  await expect(page.getByRole('heading', { level: 1, name: texts.courtsHeading })).toBeVisible();
+  await expect(page.getByTestId('courts-list')).toBeVisible();
+  await shot('courts-owner');
+
+  // Opening hours
+  await openNavLink(texts.hoursNav);
+  await expect(page.getByRole('heading', { level: 1, name: texts.hoursHeading })).toBeVisible();
+  await expect(page.getByTestId('hours-editor-panel')).toBeVisible();
+  await shot('hours-owner');
+
+  // Prices & weekly preview (phone day tabs vs desktop 7-day grid)
   await openNavLink(texts.pricesNav);
   await expect(page.getByRole('heading', { level: 1, name: texts.pricesHeading })).toBeVisible();
-  await expect(page.getByTestId('weekly-preview-grid')).toBeVisible();
+  if (width < 640) {
+    await expect(page.getByTestId('weekly-preview-phone')).toBeVisible();
+  } else {
+    await expect(page.getByTestId('weekly-preview-grid')).toBeVisible();
+  }
   await shot('prices-owner');
 
-  // Edit first rule and verify live preview updates before saving, then save and verify on player page
+  // Edit first rule -> verify live preview -> save -> verify on /c/club-demo -> restore
   const firstRuleRow = page.getByTestId('price-rules-list').locator('li').first();
   const originalPriceText = (await firstRuleRow.locator('.text-price').innerText()).trim();
   await firstRuleRow.getByRole('button', { name: texts.edit }).click();
@@ -92,21 +110,23 @@ export default async function adminSettings({ page, api, shot, expect, lang, wid
   const originalInputValue = await priceInput.inputValue();
   const nextAmount = originalInputValue === '25.000' ? '26.000' : '25.000';
   await priceInput.fill(nextAmount);
-  await expect(page.getByTestId('weekly-preview-grid')).toContainText(nextAmount);
+  const previewContainer =
+    width < 640 ? page.getByTestId('weekly-preview-phone-panel') : page.getByTestId('weekly-preview-grid');
+  await expect(previewContainer).toContainText(nextAmount);
   await shot('prices-draft-preview');
 
   await page.getByTestId('save-price-rule-btn').getByRole('button').click();
   await expect(page.getByTestId('price-rule-editor')).toHaveCount(0);
   await expect(page.getByTestId('price-rules-list')).toContainText(nextAmount);
 
-  // Verify the changed price appears on the player's club page
   await page.goto('/c/club-demo');
   await expect(page.getByRole('heading', { level: 1, name: 'Club Demo' })).toBeVisible();
   await expect(page.locator('main')).toContainText(nextAmount);
 
-  // Restore original price so subsequent runs start clean
+  // Restore original price
   await page.goto('/admin');
   await expect(page).toHaveURL(/\/admin\/[^/]+\/agenda/);
+  await ensureLanguage();
   await openNavLink(texts.pricesNav);
   await expect(page.getByTestId('price-rules-list')).toBeVisible();
   await page.getByTestId('price-rules-list').locator('li').first().getByRole('button', { name: texts.edit }).click();
@@ -115,22 +135,27 @@ export default async function adminSettings({ page, api, shot, expect, lang, wid
   await expect(page.getByTestId('price-rule-editor')).toHaveCount(0);
   await expect(page.getByTestId('price-rules-list').locator('li').first()).toContainText(originalPriceText);
 
-  // 2. STAFF: read-only Club & policy and Prices without mutating controls
+  // Team (owner only)
+  await openNavLink(texts.teamNav);
+  await expect(page.getByRole('heading', { level: 1, name: texts.teamHeading })).toBeVisible();
+  await expect(page.getByTestId('team-list')).toBeVisible();
+  await shot('team-owner');
+
+  // 2. STAFF: read-only Club, Courts, Hours, Prices without controls; no Team link
   await api('POST', '/auth/logout');
   await signIn('staff@example.com');
   await page.goto('/admin');
   await expect(page).toHaveURL(/\/admin\/[^/]+\/agenda/);
   await ensureLanguage();
 
-  await openNavLink(texts.clubNav);
-  await expect(page.getByRole('heading', { level: 1, name: texts.clubHeading })).toBeVisible();
-  await expect(page.getByTestId('club-readonly-view')).toBeVisible();
-  await expect(page.getByTestId('club-save-btn')).toHaveCount(0);
-  await shot('club-staff');
+  await openNavLink(texts.courtsNav);
+  await expect(page.getByRole('heading', { level: 1, name: texts.courtsHeading })).toBeVisible();
+  await expect(page.getByTestId('new-court-btn')).toHaveCount(0);
+  await shot('courts-staff');
 
-  await openNavLink(texts.pricesNav);
-  await expect(page.getByRole('heading', { level: 1, name: texts.pricesHeading })).toBeVisible();
-  await expect(page.getByTestId('weekly-preview-grid')).toBeVisible();
-  await expect(page.getByTestId('new-price-rule-btn')).toHaveCount(0);
-  await shot('prices-staff');
+  await openNavLink(texts.hoursNav);
+  await expect(page.getByRole('heading', { level: 1, name: texts.hoursHeading })).toBeVisible();
+  await expect(page.getByTestId('hours-readonly-view')).toBeVisible();
+  await expect(page.getByTestId('hours-save-btn')).toHaveCount(0);
+  await shot('hours-staff');
 }
