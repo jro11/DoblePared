@@ -15,3 +15,8 @@ app:
       enabled: false
   payments:
     provider: fake
+    jobs:
+      enabled: false
+  notifications:
+    jobs:
+      enabled: false
