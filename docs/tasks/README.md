@@ -37,7 +37,7 @@ One file per task, written so an agent can work with it alone. The orchestrator 
 
 | Task | Title | Depends on | Model | Size | Status |
 |---|---|---|---|---|---|
-| [T-201](T-201-mercado-pago.md) | Mercado Pago | T-108 | strong | M | todo |
+| [T-201](T-201-mercado-pago.md) | Mercado Pago | T-108 | strong | M | in progress |
 | [T-202](T-202-notifications.md) | Emails and reminders | T-108 | standard | M | in progress |
 | [T-203](T-203-club-operations-backend.md) | Agenda and manual bookings | T-108 | strong | M | in progress |
 | [T-204](T-204-admin-agenda.md) | Agenda and bookings screens | T-108 | strong | L | in progress |

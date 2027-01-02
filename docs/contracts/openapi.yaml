@@ -3773,10 +3773,11 @@ components:
           - CONFIRMED
         balancePaid:
           type: boolean
+          description: Only for a booking in CONFIRMED, COMPLETED or NO_SHOW that is not a block
         notes:
           type: string
           maxLength: 500
-          nullable: true
+          description: An empty text clears the notes. Without the field they do not change
     CancelByClubRequest:
       type: object
       properties:

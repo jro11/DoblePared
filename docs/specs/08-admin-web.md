@@ -11,8 +11,9 @@ Guards improve the experience; the backend is what protects.
 ## Agenda
 
 - **Desktop and tablet:** courts as columns, hours as rows, one block per booking. A line marks the current time and the view opens there.
-- **Phone:** one court at a time with tabs, or a list of what comes next.
+- **Phone:** one court at a time with tabs, which also opens at the current time, or a list of what comes next.
 - Each block has hour, name and state. By kind: online, manual, recurring, block. By state: paying (with the time left), confirmed, completed, no-show. Text or an icon, not only color.
+- A block is not a booking: it has no state on the screen and does not count in the number of bookings.
 - Pressing an empty space opens "Nueva reserva" with court and hour filled in. Pressing a booking opens a side panel with its details and actions.
 - Actions: mark as completed or no-show, record the balance, add a note, WhatsApp (`wa.me` with a message ready), cancel (says what is refunded).
 - Refreshes by itself with the stream. It never closes a panel someone is typing in.
