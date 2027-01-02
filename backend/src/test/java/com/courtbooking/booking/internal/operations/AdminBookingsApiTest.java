@@ -789,6 +789,37 @@ class AdminBookingsApiTest extends IntegrationTest {
                 .andExpect(jsonPath("$.bookings[?(@.id=='" + spanningBlock + "')]", hasSize(1)));
     }
 
+    @Test
+    void listBookingsFiltersByCourtIdWithDatesAndStatusesAndReturnsEmptyPageForAnotherClubsCourt() throws Exception {
+        UUID c1ConfirmedToday = data.booking(club, court1).status(BookingStatus.CONFIRMED)
+                .between(at(TODAY, "18:00"), at(TODAY, "19:30")).insert();
+        data.booking(club, court1).status(BookingStatus.CANCELLED)
+                .between(at(TODAY, "19:30"), at(TODAY, "21:00")).insert();
+        data.booking(club, court1).status(BookingStatus.CONFIRMED)
+                .between(at(TODAY.plusDays(1), "18:00"), at(TODAY.plusDays(1), "19:30")).insert();
+        data.booking(club, court2).status(BookingStatus.CONFIRMED)
+                .between(at(TODAY, "18:00"), at(TODAY, "19:00")).insert();
+        data.booking(otherClub, otherCourt).status(BookingStatus.CONFIRMED)
+                .between(at(TODAY, "18:00"), at(TODAY, "19:30")).insert();
+
+        // Filter by court1 + date range + CONFIRMED -> only c1ConfirmedToday.
+        mvc.perform(as(get("/api/v1/admin/clubs/" + club + "/bookings")
+                        .queryParam("courtId", court1.toString())
+                        .queryParam("from", TODAY.toString())
+                        .queryParam("to", TODAY.toString())
+                        .queryParam("status", "CONFIRMED"), staff))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(1))
+                .andExpect(jsonPath("$.items[*].id").value(contains(c1ConfirmedToday.toString())));
+
+        // A court belonging to another club returns an empty 200 page.
+        mvc.perform(as(get("/api/v1/admin/clubs/" + club + "/bookings")
+                        .queryParam("courtId", otherCourt.toString()), staff))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalItems").value(0))
+                .andExpect(jsonPath("$.items", hasSize(0)));
+    }
+
     private record AuditEntry(UUID actorUserId, String action, String entityType, UUID entityId,
                               String data, Instant createdAt) {
     }

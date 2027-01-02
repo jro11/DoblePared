@@ -57,8 +57,8 @@ class AdminBookingsController implements AdminBookingsApi {
     @Override
     public ResponseEntity<AdminBookingPage> adminListBookings(UUID clubId, @Nullable String q,
             @Nullable LocalDate from, @Nullable LocalDate to, @Nullable List<BookingStatus> status,
-            Integer page, Integer size) {
-        SearchResult result = adminBookings.listBookings(clubId, q, from, to, status, page, size);
+            @Nullable UUID courtId, Integer page, Integer size) {
+        SearchResult result = adminBookings.listBookings(clubId, q, from, to, status, courtId, page, size);
         return ResponseEntity.ok(new AdminBookingPage(
                 result.items().stream().map(AdminBookingsController::toAdminBooking).toList(),
                 result.page(),

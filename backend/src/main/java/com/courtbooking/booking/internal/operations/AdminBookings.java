@@ -145,7 +145,7 @@ class AdminBookings {
 
     @Transactional(readOnly = true)
     SearchResult listBookings(UUID clubId, @Nullable String query, @Nullable LocalDate from, @Nullable LocalDate to,
-            @Nullable List<BookingStatus> statuses, int page, int size) {
+            @Nullable List<BookingStatus> statuses, @Nullable UUID courtId, int page, int size) {
         clubAccess.require(clubId, ClubRole.STAFF);
         if ((from != null && !Dates.holds(from))
                 || (to != null && (!Dates.holds(to) || !Dates.holds(to.plusDays(1))))
@@ -160,7 +160,7 @@ class AdminBookings {
         Instant toInstant = to == null ? null : to.plusDays(1).atStartOfDay(club.zone()).toInstant();
 
         BookingStore.BookingPage found = store.search(clubId, normalizedQuery, fromInstant, toInstant,
-                statuses, page, size);
+                statuses, courtId, page, size);
         Map<UUID, CourtInfo> courtsById = indexCourts(directory.courts(clubId, true));
         List<BookingDetail> items = found.items().stream()
                 .map(row -> toDetail(row, courtsById))

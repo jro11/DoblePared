@@ -328,7 +328,7 @@ public class BookingStore {
 
     /** Filtered, paginated search scoped to one club. Wildcards % and _ in {@code query} are literal text. */
     public BookingPage search(UUID clubId, @Nullable String query, @Nullable Instant from, @Nullable Instant to,
-            @Nullable List<BookingStatus> statuses, int page, int size) {
+            @Nullable List<BookingStatus> statuses, @Nullable UUID courtId, int page, int size) {
         StringBuilder where = new StringBuilder("WHERE club_id = :clubId");
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("clubId", clubId);
@@ -352,6 +352,10 @@ public class BookingStore {
         if (statuses != null && !statuses.isEmpty()) {
             where.append(" AND status IN (:statuses)");
             params.put("statuses", statuses.stream().map(Enum::name).toList());
+        }
+        if (courtId != null) {
+            where.append(" AND court_id = :courtId");
+            params.put("courtId", courtId);
         }
 
         JdbcClient.StatementSpec countSpec = jdbc.sql("SELECT count(*) FROM booking " + where);
