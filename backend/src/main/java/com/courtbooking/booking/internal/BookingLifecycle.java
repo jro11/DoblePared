@@ -26,7 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Component
 @Transactional(propagation = Propagation.MANDATORY)
-class BookingLifecycle {
+public class BookingLifecycle {
 
     private final BookingStore store;
     private final ClubDays days;
@@ -46,6 +46,11 @@ class BookingLifecycle {
                 days.of(booking.clubId(), booking.startsAt())));
     }
 
+    /** A manual booking or block starts confirmed; tell realtime and other listeners. */
+    public void createdConfirmed(UUID bookingId, UUID clubId, UUID courtId, Instant startsAt) {
+        events.publishEvent(new BookingConfirmed(bookingId, clubId, courtId, days.of(clubId, startsAt)));
+    }
+
     void confirm(BookingRow booking) {
         change(booking, BookingStatus.CONFIRMED, null);
         events.publishEvent(new BookingConfirmed(booking.id(), booking.clubId(), booking.courtId(),
@@ -59,12 +64,12 @@ class BookingLifecycle {
     }
 
     /** Frees the holds that ran out and are in the way. Needs the lock of the court. */
-    void expireRunOutHolds(UUID courtId, Instant from, Instant to) {
+    public void expireRunOutHolds(UUID courtId, Instant from, Instant to) {
         store.lockRunOutHolds(courtId, from, to).forEach(this::expire);
     }
 
     /** The cancellation and its refund are saved together or not at all. */
-    void cancel(BookingRow booking, CancelledBy by, boolean refund) {
+    public void cancel(BookingRow booking, CancelledBy by, boolean refund) {
         change(booking, BookingStatus.CANCELLED, by);
         boolean refunded = false;
         if (refund) {
@@ -77,8 +82,12 @@ class BookingLifecycle {
                 days.of(booking.clubId(), booking.startsAt()), by, refunded));
     }
 
-    void complete(BookingRow booking) {
+    public void complete(BookingRow booking) {
         change(booking, BookingStatus.COMPLETED, null);
+    }
+
+    public void markNoShow(BookingRow booking) {
+        change(booking, BookingStatus.NO_SHOW, null);
     }
 
     private void change(BookingRow booking, BookingStatus to, @Nullable CancelledBy cancelledBy) {

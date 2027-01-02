@@ -12,8 +12,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -25,7 +27,7 @@ import org.springframework.stereotype.Component;
  * and a row is never read from a cache after waiting for one.
  */
 @Component
-class BookingStore {
+public class BookingStore {
 
     /** The statuses that occupy a court, as in the constraint {@code booking_no_overlap}. */
     private static final String OCCUPYING = "status IN ('PENDING_PAYMENT', 'CONFIRMED', 'COMPLETED', 'NO_SHOW')";
@@ -34,14 +36,23 @@ class BookingStore {
             "tstzrange(starts_at, ends_at, '[)') && tstzrange(:from, :to, '[)')";
 
     private static final String COLUMNS = """
-            id, reference, club_id, court_id, user_id, kind, status, starts_at, ends_at, customer_name,
-            customer_email, customer_phone, locale, price_cents, deposit_cents, hold_expires_at,
-            refundable_until, cancelled_by, created_at""";
+            id, reference, club_id, court_id, series_id, user_id, kind, status, starts_at, ends_at, customer_name,
+            customer_email, customer_phone, locale, price_cents, deposit_cents, balance_paid_at, hold_expires_at,
+            refundable_until, notes, cancelled_by, created_at""";
 
     private static final String SELECT = "SELECT " + COLUMNS + " FROM booking ";
 
     /** The first answer to an idempotency key, and whether the new request is the same one. */
     record SameKey(BookingRow booking, boolean sameRequest) {
+    }
+
+    public record ManualBooking(UUID id, String reference, UUID clubId, UUID courtId, BookingKind kind,
+                                Instant startsAt, Instant endsAt, @Nullable String customerName,
+                                @Nullable String customerPhone, @Nullable String notes, long priceCents,
+                                Instant createdAt) {
+    }
+
+    public record BookingPage(List<BookingRow> items, long totalItems) {
     }
 
     record Occupancy(UUID courtId, BookingStatus status, Instant startsAt, Instant endsAt,
@@ -86,9 +97,26 @@ class BookingStore {
         return jdbc.sql(SELECT + "WHERE id = :id").param("id", id).query(BookingStore::row).optional();
     }
 
+    public Optional<BookingRow> find(UUID id, UUID clubId) {
+        return jdbc.sql(SELECT + "WHERE id = :id AND club_id = :clubId")
+                .param("id", id)
+                .param("clubId", clubId)
+                .query(BookingStore::row)
+                .optional();
+    }
+
     /** Waits for whoever is changing the row, and returns it as it is after that. */
     Optional<BookingRow> lock(UUID id) {
         return jdbc.sql(SELECT + "WHERE id = :id FOR NO KEY UPDATE").param("id", id).query(BookingStore::row).optional();
+    }
+
+    /** Waits for whoever is changing the row, scoped to a club. */
+    public Optional<BookingRow> lock(UUID id, UUID clubId) {
+        return jdbc.sql(SELECT + "WHERE id = :id AND club_id = :clubId FOR NO KEY UPDATE")
+                .param("id", id)
+                .param("clubId", clubId)
+                .query(BookingStore::row)
+                .optional();
     }
 
     Optional<BookingRow> findByReference(String reference) {
@@ -227,6 +255,128 @@ class BookingStore {
                 .single();
     }
 
+    /**
+     * Inserts a confirmed manual booking or maintenance block. An overlap fails with the
+     * constraint {@code booking_no_overlap}, which becomes {@code SLOT_TAKEN}.
+     */
+    public void insertManual(ManualBooking booking) {
+        jdbc.sql("""
+                        INSERT INTO booking (id, reference, club_id, court_id, kind, status, starts_at, ends_at,
+                            customer_name, customer_phone, locale, price_cents, deposit_cents, notes,
+                            created_at, updated_at)
+                        VALUES (:id, :reference, :clubId, :courtId, :kind, 'CONFIRMED', :startsAt, :endsAt,
+                            :customerName, :customerPhone, 'es', :priceCents, 0, :notes, :createdAt, :createdAt)
+                        """)
+                .param("id", booking.id())
+                .param("reference", booking.reference())
+                .param("clubId", booking.clubId())
+                .param("courtId", booking.courtId())
+                .param("kind", booking.kind().name())
+                .param("startsAt", utc(booking.startsAt()))
+                .param("endsAt", utc(booking.endsAt()))
+                .param("customerName", booking.customerName())
+                .param("customerPhone", booking.customerPhone())
+                .param("priceCents", booking.priceCents())
+                .param("notes", booking.notes())
+                .param("createdAt", utc(booking.createdAt()))
+                .update();
+    }
+
+    /** Updates balance paid timestamp and/or notes. The caller holds the lock of the row. */
+    public void updateDetails(UUID id, UUID clubId, boolean updateBalancePaid, @Nullable Instant balancePaidAt,
+            boolean updateNotes, @Nullable String notes) {
+        if (!updateBalancePaid && !updateNotes) {
+            return;
+        }
+        StringBuilder sql = new StringBuilder("UPDATE booking SET updated_at = :now, version = version + 1");
+        if (updateBalancePaid) {
+            sql.append(", balance_paid_at = CAST(:balancePaidAt AS timestamptz)");
+        }
+        if (updateNotes) {
+            sql.append(", notes = CAST(:notes AS text)");
+        }
+        sql.append(" WHERE id = :id AND club_id = :clubId");
+        JdbcClient.StatementSpec statement = jdbc.sql(sql.toString())
+                .param("now", utc(clock.instant()))
+                .param("id", id)
+                .param("clubId", clubId);
+        if (updateBalancePaid) {
+            statement = statement.param("balancePaidAt", balancePaidAt == null ? null : utc(balancePaidAt));
+        }
+        if (updateNotes) {
+            statement = statement.param("notes", notes);
+        }
+        if (statement.update() != 1) {
+            throw new IllegalStateException("Booking " + id + " was not found for club " + clubId);
+        }
+    }
+
+    /** Everything occupying a court in the agenda window, plus live holds, never cancelled or expired. */
+    public List<BookingRow> agendaBookings(UUID clubId, Instant from, Instant to, Instant now) {
+        return jdbc.sql(SELECT + """
+                        WHERE club_id = :clubId
+                          AND (status IN ('CONFIRMED', 'COMPLETED', 'NO_SHOW')
+                               OR (status = 'PENDING_PAYMENT' AND hold_expires_at > :now))
+                        """ + " AND " + OVERLAPS + " ORDER BY starts_at ASC, id ASC")
+                .param("clubId", clubId)
+                .param("now", utc(now))
+                .param("from", utc(from))
+                .param("to", utc(to))
+                .query(BookingStore::row)
+                .list();
+    }
+
+    /** Filtered, paginated search scoped to one club. Wildcards % and _ in {@code query} are literal text. */
+    public BookingPage search(UUID clubId, @Nullable String query, @Nullable Instant from, @Nullable Instant to,
+            @Nullable List<BookingStatus> statuses, int page, int size) {
+        StringBuilder where = new StringBuilder("WHERE club_id = :clubId");
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("clubId", clubId);
+
+        if (query != null) {
+            String escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+            where.append(" AND (reference ILIKE :pattern ESCAPE '\\'"
+                    + " OR customer_name ILIKE :pattern ESCAPE '\\'"
+                    + " OR customer_email ILIKE :pattern ESCAPE '\\'"
+                    + " OR customer_phone ILIKE :pattern ESCAPE '\\')");
+            params.put("pattern", "%" + escaped + "%");
+        }
+        if (from != null) {
+            where.append(" AND starts_at >= :from");
+            params.put("from", utc(from));
+        }
+        if (to != null) {
+            where.append(" AND starts_at < :to");
+            params.put("to", utc(to));
+        }
+        if (statuses != null && !statuses.isEmpty()) {
+            where.append(" AND status IN (:statuses)");
+            params.put("statuses", statuses.stream().map(Enum::name).toList());
+        }
+
+        JdbcClient.StatementSpec countSpec = jdbc.sql("SELECT count(*) FROM booking " + where);
+        for (Map.Entry<String, Object> entry : params.entrySet()) {
+            countSpec = countSpec.param(entry.getKey(), entry.getValue());
+        }
+        long total = countSpec.query(Long.class).single();
+        long offset = (long) page * size;
+        if (total == 0L || offset >= total) {
+            return new BookingPage(List.of(), total);
+        }
+
+        JdbcClient.StatementSpec listSpec = jdbc.sql(SELECT + where
+                + " ORDER BY starts_at DESC, id DESC LIMIT :limit OFFSET :offset");
+        for (Map.Entry<String, Object> entry : params.entrySet()) {
+            listSpec = listSpec.param(entry.getKey(), entry.getValue());
+        }
+        List<BookingRow> items = listSpec
+                .param("limit", size)
+                .param("offset", offset)
+                .query(BookingStore::row)
+                .list();
+        return new BookingPage(items, total);
+    }
+
     /** Everything that occupies any of the courts in a range, in one query. */
     List<Occupancy> occupancies(List<UUID> courtIds, Instant from, Instant to) {
         return jdbc.sql("SELECT court_id, status, starts_at, ends_at, hold_expires_at FROM booking"
@@ -250,6 +400,7 @@ class BookingStore {
                 result.getString("reference"),
                 result.getObject("club_id", UUID.class),
                 result.getObject("court_id", UUID.class),
+                result.getObject("series_id", UUID.class),
                 result.getObject("user_id", UUID.class),
                 BookingKind.valueOf(result.getString("kind")),
                 BookingStatus.valueOf(result.getString("status")),
@@ -261,8 +412,10 @@ class BookingStore {
                 Locale.forLanguageTag(result.getString("locale")),
                 result.getLong("price_cents"),
                 result.getLong("deposit_cents"),
+                optionalInstant(result, "balance_paid_at"),
                 optionalInstant(result, "hold_expires_at"),
                 optionalInstant(result, "refundable_until"),
+                result.getString("notes"),
                 cancelledBy == null ? null : CancelledBy.valueOf(cancelledBy),
                 instant(result, "created_at"));
     }

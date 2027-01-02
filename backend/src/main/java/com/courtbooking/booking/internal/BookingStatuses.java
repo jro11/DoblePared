@@ -5,7 +5,7 @@ import java.util.Map;
 import java.util.Set;
 
 /** The only place that says which changes of status exist. */
-final class BookingStatuses {
+public final class BookingStatuses {
 
     private static final Map<BookingStatus, Set<BookingStatus>> ALLOWED = Map.of(
             // Paid, cancelled before paying, or the hold was given up (ran out, failed, or no checkout).
@@ -23,7 +23,7 @@ final class BookingStatuses {
     private BookingStatuses() {
     }
 
-    static boolean allows(BookingStatus from, BookingStatus to) {
+    public static boolean allows(BookingStatus from, BookingStatus to) {
         return ALLOWED.getOrDefault(from, Set.of()).contains(to);
     }
 }
