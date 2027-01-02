@@ -16,9 +16,12 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -37,6 +40,9 @@ class MercadoPagoGateway implements PaymentGateway {
     private static final Duration READ_TIMEOUT = Duration.ofSeconds(10);
     /** Cash and ATM are paid days later, and a hold lasts minutes. */
     private static final List<String> NOT_ALLOWED_TYPES = List.of("ticket", "atm");
+    private static final Pattern WEB_ADDRESS = Pattern.compile("(?i)https?://[^/\\s]+(/\\S*)?");
+    /** A refund in any other state, known or not, may still move money or not. */
+    private static final Set<String> FINISHED_REFUNDS = Set.of("processed", "failed");
     /** The search asks for both ends, at most 30 days apart. */
     private static final Duration SEARCH_WINDOW = Duration.ofDays(1);
 
@@ -58,7 +64,7 @@ class MercadoPagoGateway implements PaymentGateway {
     MercadoPagoGateway(Function<ClubId, String> accessTokens, String apiUrl, String appUrl,
             Duration connectTimeout, Duration readTimeout) {
         this.accessTokens = accessTokens;
-        this.api = new MercadoPagoApi(withoutTrailingSlash(apiUrl), connectTimeout, readTimeout);
+        this.api = new MercadoPagoApi(withoutTrailingSlash(webAddress(apiUrl)), connectTimeout, readTimeout);
         this.appUrl = withoutTrailingSlash(appUrl);
     }
 
@@ -87,7 +93,11 @@ class MercadoPagoGateway implements PaymentGateway {
         if (answer.status() == 404) {
             throw new OrderNotFoundException(providerOrderId);
         }
-        return order(answer.read(OrderAnswer.class));
+        ProviderOrder order = order(answer.read(OrderAnswer.class));
+        if (order.status() == OrderStatus.PAID) {
+            requireWhatIsCompared(order);
+        }
+        return order;
     }
 
     @Override
@@ -103,15 +113,31 @@ class MercadoPagoGateway implements PaymentGateway {
                 .map(MercadoPagoGateway::order);
     }
 
+    /**
+     * An accepted request is not money returned: the refund is done when the order says so, in the
+     * answer or, if that one does not, asked again.
+     */
     @Override
     public ProviderRefund refund(RefundRequest request) {
-        // A full refund is asked with an empty body.
+        // A full refund is asked with an empty object.
         MercadoPagoApi.Answer answer = api.call("refund the order", HttpMethod.POST, token(request.club()),
-                request.refundId().toString(), null, "/v1/orders/{id}/refund", request.providerOrderId());
-        if (!answer.successful() && !isRefunded(request)) {
-            throw answer.refusal();
+                request.refundId().toString(), Map.of(), "/v1/orders/{id}/refund", request.providerOrderId());
+        if (!(answer.successful() && showsTheMoneyBack(answer)) && !isRefunded(request)) {
+            if (!answer.successful()) {
+                throw answer.refusal();
+            }
+            throw new PaymentGatewayException("Mercado Pago accepted the refund but the order does not show "
+                    + "the money back yet");
         }
         return new ProviderRefund(request.providerOrderId());
+    }
+
+    private static boolean showsTheMoneyBack(MercadoPagoApi.Answer answer) {
+        try {
+            return order(answer.read(OrderAnswer.class)).status() == OrderStatus.REFUNDED;
+        } catch (PaymentGatewayException unreadable) {
+            return false;
+        }
     }
 
     /** "Already refunded" counts as success; the order says it better than any error code. */
@@ -120,6 +146,21 @@ class MercadoPagoGateway implements PaymentGateway {
             return getOrder(request.club(), request.providerOrderId()).status() == OrderStatus.REFUNDED;
         } catch (PaymentGatewayException unknown) {
             return false;
+        }
+    }
+
+    /**
+     * A paid order is compared with our payment before it is accepted. Without what is compared the
+     * answer cannot be read, and it is asked again; taking a missing amount for zero would lose or
+     * return the money of someone who paid well (spec 04).
+     */
+    private static void requireWhatIsCompared(ProviderOrder order) {
+        String missing = order.amountCents() <= 0 ? "total_paid_amount"
+                : order.currency().isBlank() ? "currency"
+                : order.externalReference().isBlank() ? "external_reference"
+                : null;
+        if (missing != null) {
+            throw new PaymentGatewayException("Mercado Pago answered a paid order without its " + missing);
         }
     }
 
@@ -135,7 +176,12 @@ class MercadoPagoGateway implements PaymentGateway {
         String detail = Objects.requireNonNullElse(answer.statusDetail(), "");
         OrderStatus status = switch (state) {
             case "created", "action_required", "processing" -> OrderStatus.PENDING;
-            case "processed" -> detail.equals("accredited") ? OrderStatus.PAID : OrderStatus.UNKNOWN;
+            case "processed" -> switch (detail) {
+                // With a part returned, the rest is still paid.
+                case "accredited", "partially_refunded" -> OrderStatus.PAID;
+                case "refunded" -> OrderStatus.REFUNDED;
+                default -> OrderStatus.UNKNOWN;
+            };
             case "failed" -> OrderStatus.FAILED;
             // The sandbox cancels an order that ran out of time, and says why in the detail.
             case "canceled" -> detail.equals("expired") ? OrderStatus.EXPIRED : OrderStatus.FAILED;
@@ -144,11 +190,24 @@ class MercadoPagoGateway implements PaymentGateway {
             case "charged_back" -> OrderStatus.CHARGED_BACK;
             default -> OrderStatus.UNKNOWN;
         };
+        String words = detail.isEmpty() ? state : state + "/" + detail;
+        // While a refund is not finished, nobody can say where the money is.
+        if ((status == OrderStatus.PAID || status == OrderStatus.REFUNDED) && hasUnfinishedRefund(answer)) {
+            status = OrderStatus.UNKNOWN;
+            words += ", refund not finished";
+        }
         // Of a paid order, what matters is what was paid.
         String amount = status == OrderStatus.PAID ? answer.totalPaidAmount() : answer.totalAmount();
-        return new ProviderOrder(answer.id(), status, detail.isEmpty() ? state : state + "/" + detail,
+        return new ProviderOrder(answer.id(), status, words,
                 cents(amount), Objects.requireNonNullElse(answer.currency(), ""),
                 Objects.requireNonNullElse(answer.externalReference(), ""), answer.checkoutUrl());
+    }
+
+    private static boolean hasUnfinishedRefund(OrderAnswer answer) {
+        OrderAnswer.Transactions transactions = answer.transactions();
+        return transactions != null && transactions.refunds() != null && transactions.refunds().stream()
+                .map(OrderAnswer.Refund::status)
+                .anyMatch(refund -> refund == null || !FINISHED_REFUNDS.contains(refund));
     }
 
     private static String decimal(long cents) {
@@ -168,6 +227,14 @@ class MercadoPagoGateway implements PaymentGateway {
 
     private static boolean isBlank(@Nullable String value) {
         return value == null || value.isBlank();
+    }
+
+    private static String webAddress(String url) {
+        if (!WEB_ADDRESS.matcher(url).matches()) {
+            throw new IllegalStateException("app.payments.mercadopago.base-url must be a web address that "
+                    + "starts with https://");
+        }
+        return url;
     }
 
     private static String withoutTrailingSlash(String url) {

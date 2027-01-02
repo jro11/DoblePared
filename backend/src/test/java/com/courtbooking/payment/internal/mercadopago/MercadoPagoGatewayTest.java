@@ -21,6 +21,7 @@ import com.courtbooking.payment.internal.OrderNotFoundException;
 import com.courtbooking.payment.internal.OrderStatus;
 import com.courtbooking.payment.internal.PaymentGatewayException;
 import com.courtbooking.payment.internal.ProviderOrder;
+import com.courtbooking.payment.internal.ProviderRefund;
 import com.courtbooking.payment.internal.RefundRequest;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder;
@@ -37,6 +38,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /** What the adapter sends and how it reads what comes back (spec 04). */
 class MercadoPagoGatewayTest {
@@ -45,6 +48,8 @@ class MercadoPagoGatewayTest {
     private static final String EMAIL = "jugadora.inventada@example.com";
     private static final ClubId CLUB = new ClubId(UUID.randomUUID());
     private static final UUID PAYMENT = UUID.fromString("0197f000-0000-7000-8000-00000000000a");
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final WireMockServer server = new WireMockServer(options().dynamicPort());
     private MercadoPagoGateway gateway;
@@ -92,7 +97,8 @@ class MercadoPagoGatewayTest {
             action_required, waiting_capture,    PENDING
             processing,      in_process,         PENDING
             processed,       accredited,         PAID
-            processed,       partially_refunded, UNKNOWN
+            processed,       partially_refunded, PAID
+            processed,       refunded,           REFUNDED
             failed,          rejected_by_issuer, FAILED
             canceled,        canceled,           FAILED
             # How the sandbox ends an order that ran out of time.
@@ -154,7 +160,7 @@ class MercadoPagoGatewayTest {
     }
 
     @Test
-    void refundsWithAnEmptyBodyAndTheIdOfTheRefundAsKey() {
+    void refundsWithAnEmptyObjectAndTheIdOfTheRefundAsKey() {
         UUID refund = UUID.randomUUID();
         server.stubFor(post("/v1/orders/ORD1/refund")
                 .willReturn(json(201, finished("refunded", "refunded", "9600.00", "9600.00"))));
@@ -162,10 +168,86 @@ class MercadoPagoGatewayTest {
         gateway.refund(new RefundRequest(CLUB, "ORD1", refund, 960_000));
 
         server.verify(postRequestedFor(urlEqualTo("/v1/orders/ORD1/refund"))
-                .withHeader("X-Idempotency-Key", equalTo(refund.toString())));
+                .withHeader("X-Idempotency-Key", equalTo(refund.toString()))
+                .withHeader("Content-Type", equalTo("application/json")));
         assertThat(server.findAll(postRequestedFor(urlEqualTo("/v1/orders/ORD1/refund"))))
                 .singleElement()
-                .satisfies(sent -> assertThat(sent.getBodyAsString()).isEmpty());
+                .satisfies(sent -> assertThat(sent.getBodyAsString()).isEqualTo("{}"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"refunded, refunded", "processed, refunded"})
+    void aRefundIsDoneWhenTheAnswerSaysTheMoneyIsBack(String status, String detail) {
+        server.stubFor(post("/v1/orders/ORD1/refund")
+                .willReturn(json(201, withRefund(finished(status, detail, "9600.00", "9600.00"), "processed"))));
+
+        assertThat(refund().providerOrderId()).isEqualTo("ORD1");
+        server.verify(0, getRequestedFor(urlEqualTo("/v1/orders/ORD1")));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"refunded, refunded, processing", "processed, accredited, processing", "processed, accredited, failed",
+            "refunded, refunded, something_new"})
+    void anAcceptedRefundThatIsNotFinishedIsNotDone(String status, String detail, String refundStatus) {
+        String order = withRefund(finished(status, detail, "9600.00", "9600.00"), refundStatus);
+        server.stubFor(post("/v1/orders/ORD1/refund").willReturn(json(201, order)));
+        server.stubFor(get("/v1/orders/ORD1").willReturn(json(200, order)));
+
+        assertThatThrownBy(this::refund).isInstanceOf(PaymentGatewayException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "", "not json", "{\"id\": \"ORD1\"}"})
+    void anAnswerThatDoesNotShowTheRefundIsSettledByAskingForTheOrder(String answer) {
+        server.stubFor(post("/v1/orders/ORD1/refund").willReturn(json(201, answer)));
+        server.stubFor(get("/v1/orders/ORD1").inScenario("asked")
+                .willReturn(json(200, finished("processed", "accredited", "9600.00", "9600.00"))));
+
+        assertThatThrownBy(this::refund).isInstanceOf(PaymentGatewayException.class);
+
+        server.stubFor(get("/v1/orders/ORD1").inScenario("asked")
+                .willReturn(json(200, finished("refunded", "refunded", "9600.00", "9600.00"))));
+        assertThat(refund().providerOrderId()).isEqualTo("ORD1");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"refunded, refunded", "processed, accredited"})
+    void anOrderWithAnUnfinishedRefundIsNeitherPaidNorRefunded(String status, String detail) {
+        server.stubFor(get("/v1/orders/ORD1").willReturn(json(200,
+                withRefund(finished(status, detail, "9600.00", "9600.00"), "processing"))));
+
+        assertThat(gateway.getOrder(CLUB, "ORD1").status()).isEqualTo(OrderStatus.UNKNOWN);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"total_paid_amount", "currency", "external_reference"})
+    void aPaidOrderWithoutWhatIsComparedCannotBeRead(String field) {
+        server.stubFor(get("/v1/orders/ORD1").willReturn(json(200,
+                without(finished("processed", "accredited", "9600.00", "9600.00"), field))));
+
+        assertThatThrownBy(() -> gateway.getOrder(CLUB, "ORD1"))
+                .isInstanceOf(PaymentGatewayException.class)
+                .hasMessageContaining(field);
+    }
+
+    /** The recorded search answer has no paid amount, and all it is for is the id of the order. */
+    @Test
+    void theSearchFindsAPaidOrderWithoutItsPaidAmount() {
+        server.stubFor(get(urlPathEqualTo("/v1/orders")).willReturn(json(200, SandboxAnswers.FOUND
+                .replace("{{id}}", "ORD1").replace("{{reference}}", PAYMENT.toString())
+                .replace("{{amount}}", "9600.00")
+                .replace("\"status\": \"created\"", "\"status\": \"processed\", \"status_detail\": \"accredited\""))));
+
+        assertThat(gateway.findOrder(CLUB, PAYMENT.toString(), Instant.parse("2027-01-08T12:00:00Z")))
+                .map(ProviderOrder::id).contains("ORD1");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"api.mercadopago.com", "/v1", "ftp://api.mercadopago.com", ""})
+    void aBaseUrlThatIsNotAWebAddressSaysSo(String url) {
+        assertThatThrownBy(() -> new MercadoPagoGateway(club -> TOKEN, url, "https://doblepared.example"))
+                .hasMessageContaining("app.payments.mercadopago.base-url")
+                .hasMessageNotContaining("token");
     }
 
     @Test
@@ -273,6 +355,22 @@ class MercadoPagoGatewayTest {
         return SandboxAnswers.FINISHED.replace("{{id}}", "ORD1").replace("{{reference}}", PAYMENT.toString())
                 .replace("{{amount}}", total).replace("{{paid}}", paid)
                 .replace("{{status}}", status).replace("{{detail}}", detail);
+    }
+
+    private ProviderRefund refund() {
+        return gateway.refund(new RefundRequest(CLUB, "ORD1", UUID.randomUUID(), 960_000));
+    }
+
+    private static String withRefund(String order, String refundStatus) {
+        ObjectNode changed = (ObjectNode) JSON.readTree(order);
+        changed.putObject("transactions").putArray("refunds").addObject().put("status", refundStatus);
+        return changed.toString();
+    }
+
+    private static String without(String order, String field) {
+        ObjectNode changed = (ObjectNode) JSON.readTree(order);
+        changed.remove(field);
+        return changed.toString();
     }
 
     private static ResponseDefinitionBuilder json(int status, String body) {
