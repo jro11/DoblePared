@@ -533,7 +533,8 @@ class ManageBookingApiTest extends BookingScenario {
         clock.set(endsAt.plus(Duration.ofDays(30)));
         assertThat(view(held).status()).isEqualTo(200);
         assertThat(resend(reference, "player@example.com").status()).isEqualTo(204);
-        assertThat(count("outbox_message")).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT count(*) FROM outbox_message WHERE type = 'booking-link'")
+                .query(Long.class).single()).isEqualTo(1);
 
         // More than 30 days after the match ended: expired.
         clock.set(endsAt.plus(Duration.ofDays(30)).plusSeconds(1));
@@ -549,8 +550,11 @@ class ManageBookingApiTest extends BookingScenario {
         });
 
         // Asking for the link answers 204 and sends nothing.
+        long outboxBeforeExpiredResend = count("outbox_message");
         assertThat(resend(reference, "player@example.com").status()).isEqualTo(204);
-        assertThat(count("outbox_message")).isEqualTo(1);
+        assertThat(jdbc.sql("SELECT count(*) FROM outbox_message WHERE type = 'booking-link'")
+                .query(Long.class).single()).isEqualTo(1);
+        assertThat(count("outbox_message")).isEqualTo(outboxBeforeExpiredResend);
 
         // The registered owner still sees the booking when logged in.
         assertThat(send(get("/api/v1/bookings/{reference}", reference).with(user(owner.toString()))).status())
