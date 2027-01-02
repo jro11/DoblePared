@@ -24,6 +24,7 @@ import { PriceRule } from '../../../api/models/price-rule';
 import { apiErrorInterceptor } from '../../../core/http/api-error.interceptor';
 import { SessionService } from '../../../core/session/session.service';
 import { AdminSettingsPricesPageComponent } from './admin-settings-prices-page.component';
+import { ADMIN_SETTINGS_CLOCK } from './admin-settings.utils';
 
 const CLUB_ID = '7b0e6c1e-6f0a-4c56-9a51-0d8f5a1c0001';
 
@@ -97,12 +98,15 @@ const SAMPLE_RULES: PriceRule[] = [
 
 async function settle(fixture: ComponentFixture<unknown>): Promise<void> {
   await Promise.resolve();
-  await Promise.resolve();
+  await new Promise((r) => setTimeout(r, 0));
   await fixture.whenStable();
   fixture.detectChanges();
 }
 
-async function setup(role: 'OWNER' | 'STAFF' = 'OWNER'): Promise<{
+async function setup(
+  role: 'OWNER' | 'STAFF' = 'OWNER',
+  nowUtc = '2027-01-09T01:30:00Z', // Friday 22:30 in America/Argentina/Cordoba (Saturday 02:30 in Madrid!)
+): Promise<{
   fixture: ComponentFixture<AdminSettingsPricesPageComponent>;
   httpMock: HttpTestingController;
 }> {
@@ -132,6 +136,7 @@ async function setup(role: 'OWNER' | 'STAFF' = 'OWNER'): Promise<{
       provideTranslocoScope('admin-settings'),
       provideTranslocoScope('errors'),
       { provide: ActivatedRoute, useValue: fakeRoute },
+      { provide: ADMIN_SETTINGS_CLOCK, useValue: () => new Date(nowUtc) },
     ],
   }).compileComponents();
 
@@ -257,5 +262,138 @@ describe('AdminSettingsPricesPageComponent', () => {
     const slot = fixture.nativeElement.querySelector('[data-testid="preview-slot-1-630"]');
     expect(slot?.textContent).toContain('32.000');
     expect(slot?.textContent).toContain('Cambio sin guardar');
+  });
+
+  it('opens phone weekly preview on today in club timezone (not browser/UTC) and switches days with keyboard', async () => {
+    // 2027-01-09T01:30:00Z is Friday (weekday 5) 22:30 in Cordoba, but Saturday in UTC/Madrid
+    const { fixture, httpMock } = await setup('OWNER', '2027-01-09T01:30:00Z');
+    flushInitialLoad(httpMock);
+    await settle(fixture);
+
+    expect(fixture.nativeElement.textContent).not.toContain('America/Argentina/Cordoba');
+
+    const fridayTab = fixture.nativeElement.querySelector(
+      '[data-testid="preview-day-tab-5"]',
+    ) as HTMLButtonElement | null;
+    expect(fridayTab).not.toBeNull();
+    expect(fridayTab?.getAttribute('aria-selected')).toBe('true');
+
+    fridayTab!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    fixture.detectChanges();
+
+    const saturdayTab = fixture.nativeElement.querySelector(
+      '[data-testid="preview-day-tab-6"]',
+    ) as HTMLButtonElement | null;
+    expect(saturdayTab?.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('moves focus to first invalid field on failed submit, sends integer cents, and double-click saves once', async () => {
+    const { fixture, httpMock } = await setup('OWNER');
+    flushInitialLoad(httpMock);
+    await settle(fixture);
+
+    const newBtn = fixture.nativeElement.querySelector(
+      '[data-testid="new-price-rule-btn"] button',
+    ) as HTMLButtonElement;
+    newBtn.click();
+    fixture.detectChanges();
+
+    // Submit empty form -> focus must move to name input
+    const formEl = fixture.nativeElement.querySelector(
+      '[data-testid="price-rule-editor"] form',
+    ) as HTMLFormElement;
+    formEl.dispatchEvent(new Event('submit'));
+    await settle(fixture);
+
+    const nameInput = fixture.nativeElement.querySelector(
+      '[data-testid="price-rule-name-input"]',
+    ) as HTMLInputElement;
+    expect(document.activeElement).toBe(nameInput);
+
+    // Fill valid rule with Argentine decimal amount "32.050,50"
+    nameInput.value = 'Tarifa prueba';
+    nameInput.dispatchEvent(new Event('input'));
+    const priceInput = fixture.nativeElement.querySelector(
+      '[data-testid="price-rule-amount-input"]',
+    ) as HTMLInputElement;
+    priceInput.value = '32.050,50';
+    priceInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    // Double submit -> only ONE POST with integer cents 3205050
+    formEl.dispatchEvent(new Event('submit'));
+    formEl.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    const postReq = httpMock.expectOne({
+      method: 'POST',
+      url: `/api/v1/admin/clubs/${CLUB_ID}/price-rules`,
+    });
+    expect(postReq.request.body.priceCents).toBe(3205050);
+    expect(Number.isInteger(postReq.request.body.priceCents)).toBe(true);
+    postReq.flush({
+      id: 'rule-new',
+      ...postReq.request.body,
+    });
+    await settle(fixture);
+  });
+
+  it('ignores stale reload response that arrives after a newer request', async () => {
+    const { fixture, httpMock } = await setup('OWNER');
+    const clubReq1 = httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`);
+    const courtsReq1 = httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}/courts`);
+    const rulesReq1 = httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}/price-rules`);
+
+    // Trigger a second load before the first resolves
+    (fixture.componentInstance as unknown as { reload(): void }).reload();
+
+    const clubReq2 = httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`);
+    const courtsReq2 = httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}/courts`);
+    const rulesReq2 = httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}/price-rules`);
+
+    // Newer response arrives first
+    clubReq2.flush(SAMPLE_CLUB);
+    courtsReq2.flush(SAMPLE_COURTS);
+    rulesReq2.flush([{ ...SAMPLE_RULES[0], id: 'rule-new', name: 'Tarifa nueva' }]);
+    await settle(fixture);
+
+    // Older response arrives later and must be ignored
+    clubReq1.flush(SAMPLE_CLUB);
+    courtsReq1.flush(SAMPLE_COURTS);
+    rulesReq1.flush([{ ...SAMPLE_RULES[0], id: 'rule-old', name: 'Tarifa vieja' }]);
+    await settle(fixture);
+
+    expect(fixture.nativeElement.textContent).toContain('Tarifa nueva');
+    expect(fixture.nativeElement.textContent).not.toContain('Tarifa vieja');
+  });
+
+  it('AC-08-06: asks before leaving when editor has unsaved changes and stays silent when clean', async () => {
+    const { fixture, httpMock } = await setup('OWNER');
+    flushInitialLoad(httpMock);
+    await settle(fixture);
+
+    const comp = fixture.componentInstance as unknown as {
+      hasUnsavedChanges(): boolean;
+    };
+    expect(comp.hasUnsavedChanges()).toBe(false);
+
+    const newBtn = fixture.nativeElement.querySelector(
+      '[data-testid="new-price-rule-btn"] button',
+    ) as HTMLButtonElement;
+    newBtn.click();
+    fixture.detectChanges();
+
+    const nameInput = fixture.nativeElement.querySelector(
+      '[data-testid="price-rule-name-input"]',
+    ) as HTMLInputElement;
+    nameInput.value = 'Regla sin guardar';
+    nameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    expect(comp.hasUnsavedChanges()).toBe(true);
+
+    const unloadEvent = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unloadEvent);
+    expect(unloadEvent.defaultPrevented).toBe(true);
   });
 });

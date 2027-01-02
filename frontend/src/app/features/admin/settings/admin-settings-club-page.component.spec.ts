@@ -237,4 +237,71 @@ describe('AdminSettingsClubPageComponent', () => {
     await settle(fixture);
     expect(fixture.nativeElement.querySelector('[data-testid="club-details-panel"]')).not.toBeNull();
   });
+
+  it('omits raw IANA timezone, moves focus to first invalid field on failed submit, and double-click saves once', async () => {
+    const { fixture, httpMock } = await setup('OWNER');
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`).flush(SAMPLE_CLUB);
+    await settle(fixture);
+
+    expect(fixture.nativeElement.textContent).not.toContain('America/Argentina/Cordoba');
+
+    const nameInput = fixture.nativeElement.querySelector(
+      '[data-testid="club-name-input"]',
+    ) as HTMLInputElement;
+    typeInto(nameInput, 'A');
+    fixture.detectChanges();
+
+    const formEl = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    formEl.dispatchEvent(new Event('submit'));
+    await settle(fixture);
+
+    expect(document.activeElement).toBe(nameInput);
+
+    // Fix name and double submit -> only ONE PUT
+    typeInto(nameInput, 'Club Demo Actualizado');
+    fixture.detectChanges();
+
+    formEl.dispatchEvent(new Event('submit'));
+    formEl.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    const putReq = httpMock.expectOne({ method: 'PUT', url: `/api/v1/admin/clubs/${CLUB_ID}` });
+    putReq.flush({ ...SAMPLE_CLUB, name: 'Club Demo Actualizado' });
+    await settle(fixture);
+  });
+
+  it('AC-08-06: blocks unload when dirty and stops asking right after saving', async () => {
+    const { fixture, httpMock } = await setup('OWNER');
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`).flush(SAMPLE_CLUB);
+    await settle(fixture);
+
+    const comp = fixture.componentInstance as unknown as {
+      hasUnsavedChanges(): boolean;
+    };
+    expect(comp.hasUnsavedChanges()).toBe(false);
+
+    const nameInput = fixture.nativeElement.querySelector(
+      '[data-testid="club-name-input"]',
+    ) as HTMLInputElement;
+    typeInto(nameInput, 'Club Demo Editado');
+    fixture.detectChanges();
+
+    expect(comp.hasUnsavedChanges()).toBe(true);
+    const unloadDirty = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unloadDirty);
+    expect(unloadDirty.defaultPrevented).toBe(true);
+
+    const formEl = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    formEl.dispatchEvent(new Event('submit'));
+    fixture.detectChanges();
+
+    const putReq = httpMock.expectOne({ method: 'PUT', url: `/api/v1/admin/clubs/${CLUB_ID}` });
+    putReq.flush({ ...SAMPLE_CLUB, name: 'Club Demo Editado' });
+    await settle(fixture);
+
+    expect(comp.hasUnsavedChanges()).toBe(false);
+    const unloadClean = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(unloadClean);
+    expect(unloadClean.defaultPrevented).toBe(false);
+  });
 });

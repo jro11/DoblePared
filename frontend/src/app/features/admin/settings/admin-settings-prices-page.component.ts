@@ -3,8 +3,10 @@ import {
   Component,
   computed,
   DestroyRef,
+  ElementRef,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { form, FormField, FormRoot, maxLength, required } from '@angular/forms/signals';
@@ -37,6 +39,7 @@ import {
   SkeletonComponent,
   StatusTagComponent,
 } from '../../../shared/ui';
+import { AdminSettingsLeaveDialogComponent } from './admin-settings-leave-dialog.component';
 import {
   buildClubMinuteOptions,
   buildWeeklyPreview,
@@ -47,8 +50,13 @@ import {
   formatClubMinute,
   ISO_WEEKDAYS,
   parseMoneyToCents,
+  PreviewDay,
 } from './admin-settings-pricing';
+import { UnsavedChangesGuardTarget } from './admin-settings-unsaved.guard';
 import {
+  ADMIN_SETTINGS_CLOCK,
+  focusFirstInvalidControl,
+  isoWeekdayInTimeZone,
   observeClubId,
   parseStrictInt,
   resolveSettingsErrorMessage,
@@ -64,6 +72,16 @@ interface PriceRuleFormModel {
   readonly name: string;
   readonly priceText: string;
   readonly priorityText: string;
+}
+
+interface EditorSnapshot {
+  readonly name: string;
+  readonly priceText: string;
+  readonly priorityText: string;
+  readonly courtSelection: string;
+  readonly weekdays: string;
+  readonly startsMinute: number;
+  readonly endsMinute: number;
 }
 
 const DEFAULT_FORM_MODEL: PriceRuleFormModel = {
@@ -88,38 +106,42 @@ const DEFAULT_FORM_MODEL: PriceRuleFormModel = {
     SelectComponent,
     SkeletonComponent,
     StatusTagComponent,
+    AdminSettingsLeaveDialogComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     class: 'flex min-w-0 flex-1 flex-col',
+    '(window:beforeunload)': 'onBeforeUnload($event)',
   },
   template: `
     <div class="flex min-w-0 flex-1 flex-col gap-4 p-4 sm:p-6">
       <section class="rounded-[var(--radius-ui)] border border-line bg-surface p-4 sm:p-6">
-        <div class="flex flex-wrap items-start justify-between gap-4">
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="min-w-0 flex-1 space-y-1">
             <div class="flex flex-wrap items-center gap-2">
-              <h1 class="text-title text-ink">
+              <h1 class="text-title break-words text-ink">
                 {{ 'admin-settings.prices.heading' | transloco }}
               </h1>
               @if (!isOwner()) {
                 <app-status-tag tone="neutral" [label]="'admin.readOnly' | transloco" />
               }
             </div>
-            <p class="text-small text-muted">
+            <p class="text-small break-words text-muted">
               {{ 'admin-settings.prices.subtitle' | transloco }}
             </p>
-            @if (club(); as currentClub) {
-              <p class="text-small text-muted" data-testid="prices-timezone">
-                {{ 'admin-settings.common.timezoneLabel' | transloco: { timezone: currentClub.timezone } }}
-              </p>
-            }
           </div>
 
           @if (isOwner() && state() === 'success' && !editorOpen()) {
-            <app-button variant="primary" size="sm" data-testid="new-price-rule-btn" (click)="openCreateForm()">
-              {{ 'admin-settings.prices.newRule' | transloco }}
-            </app-button>
+            <div class="shrink-0">
+              <app-button
+                variant="primary"
+                size="sm"
+                data-testid="new-price-rule-btn"
+                (click)="openCreateForm()"
+              >
+                {{ 'admin-settings.prices.newRule' | transloco }}
+              </app-button>
+            </div>
           }
         </div>
       </section>
@@ -154,12 +176,13 @@ const DEFAULT_FORM_MODEL: PriceRuleFormModel = {
       } @else {
         @if (editorOpen() && isOwner()) {
           <section
+            #editorSection
             class="rounded-[var(--radius-ui)] border-2 border-ink bg-surface p-4 sm:p-6"
             data-testid="price-rule-editor"
           >
-            <div class="flex flex-wrap items-start justify-between gap-3 border-b border-line pb-4">
+            <div class="flex flex-col gap-3 border-b border-line pb-4 sm:flex-row sm:items-start sm:justify-between">
               <div class="min-w-0 space-y-1">
-                <h2 class="text-lead text-ink">
+                <h2 class="text-lead break-words text-ink">
                   {{
                     (editingRuleId()
                       ? 'admin-settings.prices.editor.editTitle'
@@ -198,6 +221,7 @@ const DEFAULT_FORM_MODEL: PriceRuleFormModel = {
                     type="text"
                     [placeholder]="'admin-settings.prices.fields.namePlaceholder' | transloco"
                     [formField]="ruleForm.name"
+                    data-testid="price-rule-name-input"
                   />
                 </app-field>
 
@@ -279,11 +303,16 @@ const DEFAULT_FORM_MODEL: PriceRuleFormModel = {
                   </div>
                 </div>
 
-                <div class="flex flex-wrap gap-2" role="group" [attr.aria-label]="'admin-settings.prices.fields.weekdays' | transloco">
+                <div
+                  class="flex flex-wrap gap-2"
+                  role="group"
+                  [attr.aria-label]="'admin-settings.prices.fields.weekdays' | transloco"
+                >
                   @for (day of weekdays; track day) {
                     <button
                       type="button"
                       [attr.aria-pressed]="draftWeekdays().includes(day)"
+                      [attr.data-invalid-control]="day === 1 && weekdaysError() ? 'true' : null"
                       [attr.data-testid]="'weekday-toggle-' + day"
                       (click)="toggleWeekday(day)"
                       [class]="
@@ -389,10 +418,13 @@ const DEFAULT_FORM_MODEL: PriceRuleFormModel = {
                 >
                   <div class="min-w-0 space-y-1">
                     <div class="flex flex-wrap items-center gap-2">
-                      <span class="text-body font-bold text-ink break-words">{{ rule.name }}</span>
+                      <span class="text-body font-bold break-words text-ink">{{ rule.name }}</span>
                       <app-status-tag
                         [tone]="rule.priority > 0 ? 'info' : 'neutral'"
-                        [label]="'admin-settings.prices.priorityBadge' | transloco: { priority: rule.priority }"
+                        [label]="
+                          'admin-settings.prices.priorityBadge'
+                            | transloco: { priority: rule.priority }
+                        "
                       />
                       @if (editingRuleId() === rule.id) {
                         <app-status-tag
@@ -404,7 +436,9 @@ const DEFAULT_FORM_MODEL: PriceRuleFormModel = {
                     <div class="flex flex-wrap gap-x-4 gap-y-1 text-small text-muted">
                       <span>{{ courtLabel(rule.courtId) }}</span>
                       <span>{{ formatWeekdays(rule.weekdays) }}</span>
-                      <span class="tabular-nums">{{ formatTimeRange(rule.startsMinute, rule.endsMinute) }}</span>
+                      <span class="tabular-nums">{{
+                        formatTimeRange(rule.startsMinute, rule.endsMinute)
+                      }}</span>
                     </div>
                   </div>
 
@@ -447,7 +481,7 @@ const DEFAULT_FORM_MODEL: PriceRuleFormModel = {
           <div class="flex flex-col gap-4 border-b border-line pb-4 sm:flex-row sm:items-end sm:justify-between">
             <div class="min-w-0 space-y-1">
               <div class="flex flex-wrap items-center gap-2">
-                <h2 class="text-lead text-ink">
+                <h2 class="text-lead break-words text-ink">
                   {{ 'admin-settings.prices.preview.heading' | transloco }}
                 </h2>
                 @if (activeDraftOverlay()) {
@@ -491,8 +525,106 @@ const DEFAULT_FORM_MODEL: PriceRuleFormModel = {
               />
             </div>
           } @else {
+            <!-- Phone: one day at a time with keyboard-accessible day tabs -->
+            <div class="mt-4 flex flex-col gap-3 sm:hidden" data-testid="weekly-preview-phone">
+              <div
+                role="tablist"
+                [attr.aria-label]="'admin-settings.prices.preview.dayTabsLabel' | transloco"
+                class="flex flex-wrap gap-1.5"
+              >
+                @for (day of weeklyPreview(); track day.weekday) {
+                  <button
+                    type="button"
+                    role="tab"
+                    [id]="'preview-day-tab-' + day.weekday"
+                    [attr.data-testid]="'preview-day-tab-' + day.weekday"
+                    [attr.aria-selected]="selectedPreviewWeekday() === day.weekday"
+                    [attr.aria-controls]="'preview-day-panel-' + day.weekday"
+                    [attr.tabindex]="selectedPreviewWeekday() === day.weekday ? 0 : -1"
+                    (click)="selectPreviewWeekday(day.weekday)"
+                    (keydown)="onPreviewTabKeydown($event, day.weekday)"
+                    [class]="
+                      selectedPreviewWeekday() === day.weekday
+                        ? 'min-h-[2.75rem] flex-1 min-w-[2.75rem] rounded-[var(--radius-ui)] border-2 border-ink bg-ink px-2 text-small font-bold text-surface'
+                        : 'min-h-[2.75rem] flex-1 min-w-[2.75rem] rounded-[var(--radius-ui)] border border-control bg-surface px-2 text-small font-semibold text-ink hover:bg-taken'
+                    "
+                  >
+                    {{ 'admin-settings.weekdays.short.' + day.weekday | transloco }}
+                  </button>
+                }
+              </div>
+
+              @if (selectedPhoneDay(); as phoneDay) {
+                <div
+                  role="tabpanel"
+                  [id]="'preview-day-panel-' + phoneDay.weekday"
+                  [attr.aria-labelledby]="'preview-day-tab-' + phoneDay.weekday"
+                  class="flex min-w-0 flex-col rounded-[var(--radius-ui)] border border-line bg-bg"
+                  data-testid="weekly-preview-phone-panel"
+                >
+                  <div class="border-b border-line bg-surface px-3 py-2.5">
+                    <h3 class="text-small font-bold text-ink">
+                      {{ 'admin-settings.weekdays.full.' + phoneDay.weekday | transloco }}
+                    </h3>
+                    @if (phoneDay.closed) {
+                      <p class="text-small text-muted">
+                        {{ 'admin-settings.prices.preview.closed' | transloco }}
+                      </p>
+                    } @else if (phoneDay.opensMinute !== null && phoneDay.closesMinute !== null) {
+                      <p class="text-small text-muted tabular-nums">
+                        {{ formatTimeRange(phoneDay.opensMinute, phoneDay.closesMinute) }}
+                      </p>
+                    }
+                  </div>
+
+                  <div class="flex flex-1 flex-col gap-1.5 p-2">
+                    @if (phoneDay.closed) {
+                      <p class="px-1 py-2 text-small text-muted">
+                        {{ 'admin-settings.prices.preview.closedDayBody' | transloco }}
+                      </p>
+                    } @else if (phoneDay.slots.length === 0) {
+                      <p class="px-1 py-2 text-small text-muted">
+                        {{ 'admin-settings.prices.preview.noSlotsForLength' | transloco }}
+                      </p>
+                    } @else {
+                      @for (slot of phoneDay.slots; track slot.startsMinute) {
+                        <div
+                          class="rounded-[var(--radius-ui)] px-2.5 py-2"
+                          [class.border-2]="slot.changedByDraft"
+                          [class.border-court]="slot.changedByDraft"
+                          [class.bg-surface]="slot.priceCents !== null"
+                          [class.border]="!slot.changedByDraft"
+                          [class.border-line]="!slot.changedByDraft"
+                          [class.bg-taken]="slot.priceCents === null"
+                        >
+                          <div class="flex flex-wrap items-baseline justify-between gap-1 text-small tabular-nums text-muted">
+                            <span>{{ formatSlotTime(slot.startsMinute, slot.endsMinute) }}</span>
+                          </div>
+                          @if (slot.priceCents !== null) {
+                            <div class="mt-0.5 text-small font-bold tabular-nums text-ink">
+                              {{ slot.priceCents | money }}
+                            </div>
+                            @if (slot.changedByDraft) {
+                              <div class="mt-0.5 text-small font-semibold text-court">
+                                {{ 'admin-settings.prices.preview.unsavedChange' | transloco }}
+                              </div>
+                            }
+                          } @else {
+                            <div class="mt-0.5 text-small font-semibold text-muted">
+                              {{ 'admin-settings.prices.preview.notBookable' | transloco }}
+                            </div>
+                          }
+                        </div>
+                      }
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+
+            <!-- Tablet and desktop: 7-day grid -->
             <div
-              class="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7"
+              class="mt-4 hidden gap-3 sm:grid sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7"
               data-testid="weekly-preview-grid"
             >
               @for (day of weeklyPreview(); track day.weekday) {
@@ -575,7 +707,8 @@ const DEFAULT_FORM_MODEL: PriceRuleFormModel = {
           <div class="space-y-2 text-body text-ink">
             <p class="font-bold">{{ target.name }}</p>
             <p class="text-small text-muted tabular-nums">
-              {{ target.priceCents | money }} · {{ formatTimeRange(target.startsMinute, target.endsMinute) }}
+              {{ target.priceCents | money }} ·
+              {{ formatTimeRange(target.startsMinute, target.endsMinute) }}
             </p>
             <p class="text-small text-muted">
               {{ 'admin-settings.prices.deleteDialog.existingBookingsNote' | transloco }}
@@ -609,10 +742,12 @@ const DEFAULT_FORM_MODEL: PriceRuleFormModel = {
           </app-button>
         </div>
       </app-dialog>
+
+      <app-admin-settings-leave-dialog #leaveDialog />
     </div>
   `,
 })
-export class AdminSettingsPricesPageComponent {
+export class AdminSettingsPricesPageComponent implements UnsavedChangesGuardTarget {
   private readonly api = inject(Api);
   private readonly route = inject(ActivatedRoute);
   private readonly session = inject(SessionService);
@@ -620,9 +755,15 @@ export class AdminSettingsPricesPageComponent {
   private readonly locale = inject(LocaleService);
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly clock = inject(ADMIN_SETTINGS_CLOCK);
+  private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
+
+  private readonly editorSection = viewChild<ElementRef<HTMLElement>>('editorSection');
+  private readonly leaveDialog = viewChild.required<AdminSettingsLeaveDialogComponent>('leaveDialog');
 
   protected readonly weekdays = ISO_WEEKDAYS;
 
+  private loadSeq = 0;
   private readonly clubId = signal('');
   protected readonly state = signal<LoadState>('loading');
   protected readonly loadError = signal<SettingsServerError | null>(null);
@@ -631,9 +772,11 @@ export class AdminSettingsPricesPageComponent {
   protected readonly rules = signal<readonly PriceRule[]>([]);
 
   protected readonly selectedPreviewCourtId = signal<string | null>(null);
+  protected readonly selectedPreviewWeekday = signal<number>(1);
 
   protected readonly editorOpen = signal(false);
   protected readonly editingRuleId = signal<string | null>(null);
+  private readonly editorBaseline = signal<EditorSnapshot | null>(null);
   protected readonly attempted = signal(false);
   protected readonly saving = signal(false);
   protected readonly saveError = signal<SettingsServerError | null>(null);
@@ -664,6 +807,7 @@ export class AdminSettingsPricesPageComponent {
         },
         onInvalid: () => {
           this.attempted.set(true);
+          focusFirstInvalidControl(this.editorSection()?.nativeElement);
         },
       },
     },
@@ -683,13 +827,9 @@ export class AdminSettingsPricesPageComponent {
     resolveSettingsErrorMessage(this.deleteError(), this.transloco, this.locale.lang()),
   );
 
-  protected readonly parsedPrice = computed(() =>
-    parseMoneyToCents(this.formModel().priceText),
-  );
+  protected readonly parsedPrice = computed(() => parseMoneyToCents(this.formModel().priceText));
 
-  protected readonly parsedPriority = computed(() =>
-    parseStrictInt(this.formModel().priorityText),
-  );
+  protected readonly parsedPriority = computed(() => parseStrictInt(this.formModel().priorityText));
 
   protected readonly nameError = computed(() => {
     const lang = this.locale.lang();
@@ -815,7 +955,11 @@ export class AdminSettingsPricesPageComponent {
         value: court.id,
         label: court.active
           ? base
-          : this.transloco.translate('admin-settings.prices.inactiveCourtOption', { name: base }, lang),
+          : this.transloco.translate(
+              'admin-settings.prices.inactiveCourtOption',
+              { name: base },
+              lang,
+            ),
       };
     });
   });
@@ -910,6 +1054,14 @@ export class AdminSettingsPricesPageComponent {
     );
   });
 
+  protected readonly selectedPhoneDay = computed<PreviewDay | null>(() => {
+    const days = this.weeklyPreview();
+    if (days.length === 0) {
+      return null;
+    }
+    return days.find((d) => d.weekday === this.selectedPreviewWeekday()) ?? days[0];
+  });
+
   constructor() {
     observeClubId(this.route)
       .pipe(takeUntilDestroyed(this.destroyRef))
@@ -926,10 +1078,67 @@ export class AdminSettingsPricesPageComponent {
       });
   }
 
+  hasUnsavedChanges(): boolean {
+    if (!this.isOwner() || !this.editorOpen()) {
+      return false;
+    }
+    const baseline = this.editorBaseline();
+    if (!baseline) {
+      return false;
+    }
+    const current = this.snapshotEditor();
+    return (
+      current.name !== baseline.name ||
+      current.priceText !== baseline.priceText ||
+      current.priorityText !== baseline.priorityText ||
+      current.courtSelection !== baseline.courtSelection ||
+      current.weekdays !== baseline.weekdays ||
+      current.startsMinute !== baseline.startsMinute ||
+      current.endsMinute !== baseline.endsMinute
+    );
+  }
+
+  confirmLeave(): Promise<boolean> {
+    return this.leaveDialog().confirm();
+  }
+
+  protected onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (this.hasUnsavedChanges()) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  }
+
   protected reload(): void {
     const id = this.clubId();
     if (id) {
       void this.loadData(id);
+    }
+  }
+
+  protected selectPreviewWeekday(weekday: number): void {
+    this.selectedPreviewWeekday.set(weekday);
+  }
+
+  protected onPreviewTabKeydown(event: KeyboardEvent, currentWeekday: number): void {
+    let nextWeekday: number | null = null;
+    if (event.key === 'ArrowRight') {
+      nextWeekday = currentWeekday === 7 ? 1 : currentWeekday + 1;
+    } else if (event.key === 'ArrowLeft') {
+      nextWeekday = currentWeekday === 1 ? 7 : currentWeekday - 1;
+    } else if (event.key === 'Home') {
+      nextWeekday = 1;
+    } else if (event.key === 'End') {
+      nextWeekday = 7;
+    }
+    if (nextWeekday !== null) {
+      event.preventDefault();
+      this.selectedPreviewWeekday.set(nextWeekday);
+      queueMicrotask(() => {
+        this.hostEl.nativeElement
+          .querySelector<HTMLButtonElement>(`[data-testid="preview-day-tab-${nextWeekday}"]`)
+          ?.focus();
+      });
     }
   }
 
@@ -942,6 +1151,7 @@ export class AdminSettingsPricesPageComponent {
     this.draftWeekdays.set([1, 2, 3, 4, 5]);
     this.draftStartsMinute.set(540);
     this.draftEndsMinute.set(1440);
+    this.editorBaseline.set(this.snapshotEditor());
     this.editorOpen.set(true);
   }
 
@@ -958,6 +1168,7 @@ export class AdminSettingsPricesPageComponent {
     this.draftWeekdays.set([...rule.weekdays]);
     this.draftStartsMinute.set(rule.startsMinute);
     this.draftEndsMinute.set(rule.endsMinute);
+    this.editorBaseline.set(this.snapshotEditor());
     if (rule.courtId) {
       this.selectedPreviewCourtId.set(rule.courtId);
     }
@@ -967,6 +1178,7 @@ export class AdminSettingsPricesPageComponent {
   protected closeEditor(): void {
     this.editorOpen.set(false);
     this.editingRuleId.set(null);
+    this.editorBaseline.set(null);
     this.attempted.set(false);
     this.saveError.set(null);
   }
@@ -1034,11 +1246,15 @@ export class AdminSettingsPricesPageComponent {
     if (!target || !id || this.deleting()) {
       return;
     }
+    const previousList = this.rules();
+    const removedIdx = previousList.findIndex((r) => r.id === target.id);
+
     this.deleting.set(true);
     this.deleteError.set(null);
     try {
       await this.api.invoke(adminDeletePriceRule, { clubId: id, ruleId: target.id });
-      this.rules.update((list) => list.filter((r) => r.id !== target.id));
+      const nextList = previousList.filter((r) => r.id !== target.id);
+      this.rules.set(nextList);
       if (this.editingRuleId() === target.id) {
         this.closeEditor();
       }
@@ -1046,6 +1262,17 @@ export class AdminSettingsPricesPageComponent {
       this.toast.success(
         this.transloco.translate('admin-settings.prices.toasts.deleted', {}, this.locale.lang()),
       );
+      queueMicrotask(() => {
+        const nextRule = nextList[Math.min(removedIdx, nextList.length - 1)];
+        const focusTarget = nextRule
+          ? this.hostEl.nativeElement.querySelector<HTMLButtonElement>(
+              `[data-testid="edit-rule-${nextRule.id}"] button`,
+            )
+          : this.hostEl.nativeElement.querySelector<HTMLButtonElement>(
+              '[data-testid="new-price-rule-btn"] button',
+            );
+        focusTarget?.focus();
+      });
     } catch (error: unknown) {
       this.deleteError.set(toSettingsServerError(error));
     } finally {
@@ -1092,7 +1319,21 @@ export class AdminSettingsPricesPageComponent {
     return `${start}–${end}`;
   }
 
+  private snapshotEditor(): EditorSnapshot {
+    const m = this.formModel();
+    return {
+      name: m.name,
+      priceText: m.priceText,
+      priorityText: m.priorityText,
+      courtSelection: this.draftCourtSelection(),
+      weekdays: [...this.draftWeekdays()].sort((a, b) => a - b).join(','),
+      startsMinute: this.draftStartsMinute(),
+      endsMinute: this.draftEndsMinute(),
+    };
+  }
+
   private async loadData(clubId: string): Promise<void> {
+    const seq = ++this.loadSeq;
     this.state.set('loading');
     this.loadError.set(null);
     try {
@@ -1101,9 +1342,13 @@ export class AdminSettingsPricesPageComponent {
         this.api.invoke(adminListCourts, { clubId }),
         this.api.invoke(adminListPriceRules, { clubId }),
       ]);
+      if (seq !== this.loadSeq) {
+        return;
+      }
       this.club.set(club);
       this.courts.set(courts);
       this.rules.set(rules);
+      this.selectedPreviewWeekday.set(isoWeekdayInTimeZone(this.clock(), club.timezone));
       const currentSelection = this.selectedPreviewCourtId();
       if (!currentSelection || !courts.some((c) => c.id === currentSelection)) {
         const defaultCourt = courts.find((c) => c.active) ?? courts[0] ?? null;
@@ -1111,6 +1356,9 @@ export class AdminSettingsPricesPageComponent {
       }
       this.state.set('success');
     } catch (error: unknown) {
+      if (seq !== this.loadSeq) {
+        return;
+      }
       this.loadError.set(toSettingsServerError(error));
       this.state.set('error');
     }
@@ -1140,6 +1388,7 @@ export class AdminSettingsPricesPageComponent {
       weekdays.length === 0 ||
       endsMinute <= startsMinute
     ) {
+      focusFirstInvalidControl(this.editorSection()?.nativeElement);
       return;
     }
 

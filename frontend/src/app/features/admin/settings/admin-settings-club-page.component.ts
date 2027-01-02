@@ -3,8 +3,10 @@ import {
   Component,
   computed,
   DestroyRef,
+  ElementRef,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { form, FormField, FormRoot, maxLength, minLength, required } from '@angular/forms/signals';
@@ -29,8 +31,11 @@ import {
   SkeletonComponent,
   StatusTagComponent,
 } from '../../../shared/ui';
+import { AdminSettingsLeaveDialogComponent } from './admin-settings-leave-dialog.component';
 import { computeDepositCents } from './admin-settings-pricing';
+import { UnsavedChangesGuardTarget } from './admin-settings-unsaved.guard';
 import {
+  focusFirstInvalidControl,
   observeClubId,
   parseStrictInt,
   PolicyFieldError,
@@ -106,44 +111,41 @@ function toClubFormModel(club: ClubDetail): ClubFormModel {
     InputDirective,
     SkeletonComponent,
     StatusTagComponent,
+    AdminSettingsLeaveDialogComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     class: 'flex min-w-0 flex-1 flex-col',
+    '(window:beforeunload)': 'onBeforeUnload($event)',
   },
   template: `
     <div class="flex min-w-0 flex-1 flex-col gap-4 p-4 sm:p-6">
       <section class="rounded-[var(--radius-ui)] border border-line bg-surface p-4 sm:p-6">
-        <div class="flex flex-wrap items-start justify-between gap-4">
-          <div class="min-w-0 space-y-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <h1 class="text-title text-ink">
-                {{ 'admin-settings.club.heading' | transloco }}
-              </h1>
-              @if (!isOwner()) {
-                <app-status-tag tone="neutral" [label]="'admin.readOnly' | transloco" />
-              }
-            </div>
-            <p class="text-small text-muted">
-              {{ 'admin-settings.club.subtitle' | transloco }}
-            </p>
-            @if (club(); as current) {
-              <div class="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-small text-muted">
-                <span>
-                  {{ 'admin-settings.common.timezoneLabel' | transloco: { timezone: current.timezone } }}
-                </span>
-                <span>
-                  {{ 'admin-settings.club.currencyLabel' | transloco: { currency: current.currency } }}
-                </span>
-                <a
-                  [routerLink]="['/c', current.slug]"
-                  class="font-semibold text-court underline decoration-2 underline-offset-4 hover:text-court-strong"
-                >
-                  /c/{{ current.slug }}
-                </a>
-              </div>
+        <div class="flex flex-col gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-title break-words text-ink">
+              {{ 'admin-settings.club.heading' | transloco }}
+            </h1>
+            @if (!isOwner()) {
+              <app-status-tag tone="neutral" [label]="'admin.readOnly' | transloco" />
             }
           </div>
+          <p class="text-small break-words text-muted">
+            {{ 'admin-settings.club.subtitle' | transloco }}
+          </p>
+          @if (club(); as current) {
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-small text-muted">
+              <span>
+                {{ 'admin-settings.club.currencyLabel' | transloco: { currency: current.currency } }}
+              </span>
+              <a
+                [routerLink]="['/c', current.slug]"
+                class="font-semibold break-all text-court underline decoration-2 underline-offset-4 hover:text-court-strong"
+              >
+                /c/{{ current.slug }}
+              </a>
+            </div>
+          }
         </div>
       </section>
 
@@ -187,7 +189,7 @@ function toClubFormModel(club: ClubDetail): ClubFormModel {
         />
       } @else {
         @if (isOwner()) {
-          <form [formRoot]="clubForm" novalidate class="flex flex-col gap-4">
+          <form #clubFormEl [formRoot]="clubForm" novalidate class="flex flex-col gap-4">
             @if (saveErrorMessage()) {
               <div
                 role="alert"
@@ -577,10 +579,12 @@ function toClubFormModel(club: ClubDetail): ClubFormModel {
           }
         }
       }
+
+      <app-admin-settings-leave-dialog #leaveDialog />
     </div>
   `,
 })
-export class AdminSettingsClubPageComponent {
+export class AdminSettingsClubPageComponent implements UnsavedChangesGuardTarget {
   private readonly api = inject(Api);
   private readonly route = inject(ActivatedRoute);
   private readonly session = inject(SessionService);
@@ -589,6 +593,10 @@ export class AdminSettingsClubPageComponent {
   private readonly toast = inject(ToastService);
   private readonly destroyRef = inject(DestroyRef);
 
+  private readonly clubFormEl = viewChild<ElementRef<HTMLFormElement>>('clubFormEl');
+  private readonly leaveDialog = viewChild.required<AdminSettingsLeaveDialogComponent>('leaveDialog');
+
+  private loadSeq = 0;
   private readonly clubId = signal('');
   protected readonly state = signal<LoadState>('loading');
   protected readonly loadError = signal<SettingsServerError | null>(null);
@@ -622,6 +630,7 @@ export class AdminSettingsClubPageComponent {
         },
         onInvalid: () => {
           this.attempted.set(true);
+          focusFirstInvalidControl(this.clubFormEl()?.nativeElement);
         },
       },
     },
@@ -655,7 +664,7 @@ export class AdminSettingsClubPageComponent {
 
   protected readonly isDirty = computed(() => {
     const current = this.club();
-    if (!current) {
+    if (!current || !this.isOwner()) {
       return false;
     }
     const baseline = toClubFormModel(current);
@@ -776,6 +785,21 @@ export class AdminSettingsClubPageComponent {
       });
   }
 
+  hasUnsavedChanges(): boolean {
+    return this.isDirty();
+  }
+
+  confirmLeave(): Promise<boolean> {
+    return this.leaveDialog().confirm();
+  }
+
+  protected onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (this.hasUnsavedChanges()) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  }
+
   protected reload(): void {
     const id = this.clubId();
     if (id) {
@@ -806,7 +830,6 @@ export class AdminSettingsClubPageComponent {
     const lang = this.locale.lang();
     const fieldSignal = this.clubForm[key]();
     const err: PolicyFieldError | undefined = this.policyErrors()[key];
-    // Show cross-field errors immediately as soon as values conflict, or after touch/attempt.
     const isCrossField =
       err?.key === 'admin-settings.club.validation.memberWindowAtLeastGuest' ||
       err?.key === 'admin-settings.club.validation.loyaltyDepositAtMostNormal';
@@ -849,10 +872,14 @@ export class AdminSettingsClubPageComponent {
   }
 
   private async loadClub(clubId: string): Promise<void> {
+    const seq = ++this.loadSeq;
     this.state.set('loading');
     this.loadError.set(null);
     try {
       const loaded = await this.api.invoke(adminGetClub, { clubId });
+      if (seq !== this.loadSeq) {
+        return;
+      }
       if (!loaded) {
         this.club.set(null);
         this.state.set('empty');
@@ -864,6 +891,9 @@ export class AdminSettingsClubPageComponent {
       this.saveError.set(null);
       this.state.set('success');
     } catch (error: unknown) {
+      if (seq !== this.loadSeq) {
+        return;
+      }
       this.loadError.set(toSettingsServerError(error));
       this.state.set('error');
     }
@@ -903,6 +933,7 @@ export class AdminSettingsClubPageComponent {
       policy.loyaltyMinCompleted === null ||
       policy.loyaltyDepositPercent === null
     ) {
+      focusFirstInvalidControl(this.clubFormEl()?.nativeElement);
       return;
     }
 
