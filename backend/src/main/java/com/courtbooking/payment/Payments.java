@@ -7,8 +7,8 @@ import java.util.UUID;
  * What the booking module uses to charge and to refund.
  *
  * <p>The module answers with events: {@link PaymentApproved}, {@link PaymentRejected},
- * {@link RefundSucceeded}, {@link RefundFailed} and {@link PaymentChargedBack}. They are
- * published inside the transaction that changes the payment, and a listener has to be
+ * {@link RefundSucceeded}, {@link RefundedFromProviderPanel}, {@link RefundFailed} and
+ * {@link PaymentChargedBack}. They are published inside the transaction that changes the payment, and a listener has to be
  * part of it: a plain synchronous {@code @EventListener} that lets its exceptions out,
  * so that a failure undoes the change and it is applied again later.
  *

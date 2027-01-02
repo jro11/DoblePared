@@ -215,7 +215,7 @@ CREATE TABLE refund (
     id                 uuid PRIMARY KEY,       -- also sent as X-Idempotency-Key
     payment_id         uuid NOT NULL UNIQUE REFERENCES payment (id) ON DELETE CASCADE,
     amount_cents       bigint NOT NULL CHECK (amount_cents > 0),
-    reason             text NOT NULL CHECK (reason IN ('CUSTOMER_CANCELLED', 'CLUB_CANCELLED', 'LATE_PAYMENT', 'AMOUNT_MISMATCH')),
+    reason             text NOT NULL CHECK (reason IN ('CUSTOMER_CANCELLED', 'CLUB_CANCELLED', 'LATE_PAYMENT', 'AMOUNT_MISMATCH', 'PROVIDER_PANEL')),
     status             text NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'SUCCEEDED', 'FAILED')),
     attempts           smallint NOT NULL DEFAULT 0,
     next_attempt_at    timestamptz NOT NULL DEFAULT now(),
