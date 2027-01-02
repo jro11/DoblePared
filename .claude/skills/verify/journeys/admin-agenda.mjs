@@ -25,10 +25,12 @@ export default async function adminAgenda({ page, api, shot, expect, lang, width
   await page.goto('/admin');
   await expect(page).toHaveURL(/\/admin\/[0-9a-f-]+\/agenda/);
 
-  if (lang === 'en') {
-    const enBtn = page.getByRole('button', { name: texts.enToggle });
-    await expect(enBtn).toBeVisible();
-    await enBtn.click();
+  const langToggle = page.getByRole('button', {
+    name: lang === 'en' ? /English|^EN$/i : /Español|^ES$/i,
+  });
+  await expect(langToggle).toBeVisible();
+  if ((await langToggle.getAttribute('aria-pressed')) !== 'true') {
+    await langToggle.click();
   }
 
   await expect(page.getByRole('heading', { level: 1, name: texts.agendaHeading })).toBeVisible();

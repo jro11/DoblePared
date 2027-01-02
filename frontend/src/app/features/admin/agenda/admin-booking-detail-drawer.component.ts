@@ -638,7 +638,7 @@ export class AdminBookingDetailDrawerComponent {
       const next = await this.api.invoke(adminUpdateBooking, {
         clubId: this.clubId(),
         bookingId: current.id,
-        body: { notes: trimmed || null },
+        body: { notes: trimmed },
       });
       this.notesDraft.set(next.notes ?? '');
       this.toast.success(this.transloco.translate('admin-agenda.detail.notesSavedToast'));
