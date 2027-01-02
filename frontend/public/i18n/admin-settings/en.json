@@ -1,22 +1,300 @@
 {
+  "common": {
+    "nextDaySuffix": "(next day)",
+    "nextDayShort": "(+1)",
+    "edit": "Edit",
+    "delete": "Delete",
+    "saveChanges": "Save changes",
+    "discardChanges": "Discard changes",
+    "saving": "Saving…",
+    "notSpecified": "Not specified",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "active": "Active",
+    "inactive": "Inactive"
+  },
+  "unsaved": {
+    "title": "Leave without saving?",
+    "description": "You have unsaved changes in this form.",
+    "body": "If you leave now, the changes you made will be lost.",
+    "stay": "Keep editing",
+    "leave": "Leave without saving"
+  },
+  "weekdays": {
+    "full": {
+      "1": "Monday",
+      "2": "Tuesday",
+      "3": "Wednesday",
+      "4": "Thursday",
+      "5": "Friday",
+      "6": "Saturday",
+      "7": "Sunday"
+    },
+    "short": {
+      "1": "Mon",
+      "2": "Tue",
+      "3": "Wed",
+      "4": "Thu",
+      "5": "Fri",
+      "6": "Sat",
+      "7": "Sun"
+    }
+  },
   "club": {
     "title": "Club settings",
-    "heading": "Club details and policy"
+    "heading": "Club details and policy",
+    "subtitle": "Public club information and rules for deposits, cancellations, and booking windows.",
+    "currencyLabel": "Currency: {{currency}}",
+    "errorTitle": "We couldn't load club settings",
+    "emptyTitle": "We couldn't find the club details",
+    "emptyDescription": "Try again or choose another club from the panel.",
+    "sections": {
+      "details": "Club details",
+      "detailsHelp": "Shown on the public club page and booking confirmations.",
+      "policy": "Booking policy",
+      "policyHelp": "Changes apply to new bookings only; existing bookings keep their original terms.",
+      "loyalty": "Returning player benefit",
+      "loyaltyHelp": "Reward registered players who complete bookings at the club with a reduced deposit."
+    },
+    "fields": {
+      "name": "Club name",
+      "address": "Address",
+      "city": "City",
+      "phone": "Phone",
+      "phoneHelp": "Optional. Shown on the public club page.",
+      "description": "Description",
+      "descriptionHelp": "Optional. Up to 1000 characters.",
+      "depositPercent": "Deposit (%)",
+      "holdMinutes": "Payment hold duration (minutes)",
+      "cancellationDeadlineHours": "Refundable cancellation deadline (hours)",
+      "guestBookingWindowDays": "Guest booking window (days)",
+      "memberBookingWindowDays": "Registered player booking window (days)",
+      "loyaltyEnabled": "Enable reduced deposit for returning players",
+      "loyaltyEnabledHelp": "Applied automatically to registered players who reach the minimum.",
+      "loyaltyMinCompleted": "Completed bookings required",
+      "loyaltyDepositPercent": "Reduced deposit (%)"
+    },
+    "examples": {
+      "deposit": "At {{percent}} %, a {{price}} booking requires a {{deposit}} deposit.",
+      "hold": "The time slot stays held for {{minutes}} minutes while the player pays the deposit.",
+      "cancellation": "Cancelling at least {{hours}} h before the booking refunds the deposit.",
+      "cancellationZero": "Cancelling any time before the booking starts refunds the deposit.",
+      "guestWindow": "Guests without an account can book up to {{days}} days ahead.",
+      "memberWindow": "Registered players can book up to {{days}} days ahead.",
+      "loyaltyMin": "After {{count}} completed bookings at the club, the player gets the reduced deposit.",
+      "loyaltyDeposit": "At {{percent}} %, a {{price}} booking requires a {{deposit}} reduced deposit."
+    },
+    "validation": {
+      "required": "This field is required.",
+      "minLength": "Enter at least {{min}} characters.",
+      "maxLength": "Must be at most {{max}} characters.",
+      "range": "Enter a whole number between {{min}} and {{max}}.",
+      "memberWindowAtLeastGuest": "Must be at least {{min}} days (greater than or equal to the guest window).",
+      "loyaltyDepositAtMostNormal": "Must be at most {{max}} % (less than or equal to the normal deposit)."
+    },
+    "toasts": {
+      "saved": "Club details and policy saved."
+    }
   },
   "courts": {
     "title": "Courts",
-    "heading": "Club courts"
+    "heading": "Club courts",
+    "subtitle": "Manage courts, their sport, indoor/outdoor status, and slot length.",
+    "newCourt": "New court",
+    "listHeading": "Registered courts",
+    "countOne": "1 court",
+    "count": "{{count}} courts",
+    "indoor": "Indoor",
+    "outdoor": "Outdoor",
+    "slotMinutes": "{{minutes}}-min slots",
+    "deactivate": "Deactivate",
+    "activate": "Reactivate",
+    "errorTitle": "We couldn't load the courts",
+    "emptyTitle": "No courts yet",
+    "emptyDescription": "Create the first court to start accepting bookings.",
+    "editor": {
+      "createTitle": "New court",
+      "editTitle": "Edit court",
+      "createSubmit": "Create court",
+      "saveChanges": "Save court"
+    },
+    "fields": {
+      "name": "Court name",
+      "namePlaceholder": "e.g. Court 1",
+      "sport": "Sport",
+      "slotMinutes": "Slot length",
+      "slotMinutesHelp": "Changing the slot length affects future availability only; existing bookings keep their time.",
+      "indoor": "Indoor court",
+      "indoorHelp": "Shown on the public club page.",
+      "displayOrder": "Agenda order",
+      "displayOrderHelp": "Whole number from 0 to 999. Lower numbers appear first."
+    },
+    "validation": {
+      "nameRequired": "Enter a court name.",
+      "nameMaxLength": "Name must be at most 60 characters.",
+      "nameDuplicate": "Another court in this club already has that name.",
+      "displayOrderRange": "Enter a whole number between 0 and 999."
+    },
+    "deactivateDialog": {
+      "title": "Deactivate court",
+      "description": "The court stops appearing for players, while its history is kept.",
+      "checking": "Checking future bookings for this court…",
+      "checkError": "We couldn't check future bookings. Try again before deactivating.",
+      "noFutureBookings": "This court has no future bookings or blocks from today on. Deactivating hides it from players.",
+      "futureBookingsOne": "This court has 1 booking or block from today on. Deactivating hides it from players, but it stays in the agenda.",
+      "futureBookingsMany": "This court has {{count}} bookings or blocks from today on. Deactivating hides it from players, but they stay in the agenda.",
+      "confirm": "Deactivate court",
+      "deactivating": "Deactivating…"
+    },
+    "toasts": {
+      "created": "Court created.",
+      "updated": "Court updated.",
+      "deactivated": "Court deactivated.",
+      "activated": "Court reactivated."
+    }
   },
   "hours": {
     "title": "Opening hours",
-    "heading": "Opening hours"
+    "heading": "Opening hours",
+    "subtitle": "Set when the club opens each weekday. Closing times past midnight are marked as next day.",
+    "errorTitle": "We couldn't load opening hours",
+    "emptyTitle": "We couldn't find the club details",
+    "emptyDescription": "Try again from the panel.",
+    "openDay": "Open",
+    "closed": "Closed",
+    "from": "From",
+    "to": "To",
+    "copyToAll": "Copy to every day",
+    "validation": {
+      "endAfterStart": "Closing time must be after opening time."
+    },
+    "toasts": {
+      "saved": "Opening hours saved.",
+      "copied": "Copied those hours to every day."
+    }
   },
   "prices": {
     "title": "Prices",
-    "heading": "Pricing rules"
+    "heading": "Pricing rules",
+    "subtitle": "Set prices by court, weekday, and time range. When multiple rules match, higher priority wins, then court-specific, then shorter range.",
+    "newRule": "New rule",
+    "rulesHeading": "Active rules",
+    "rulesCountOne": "1 rule",
+    "rulesCount": "{{count}} rules",
+    "allCourts": "All courts",
+    "inactiveCourtOption": "{{name}} (inactive)",
+    "priorityBadge": "Priority {{priority}}",
+    "editingBadge": "Editing",
+    "errorTitle": "We couldn't load pricing rules",
+    "emptyTitle": "No pricing rules yet",
+    "emptyDescription": "Create at least one rule so the club's time slots can be booked.",
+    "presets": {
+      "weekdays": "Mon to Fri",
+      "weekend": "Sat & Sun",
+      "allDays": "Every day"
+    },
+    "editor": {
+      "createTitle": "New pricing rule",
+      "editTitle": "Edit pricing rule",
+      "livePreviewHint": "The weekly preview below already reflects this rule before saving.",
+      "createSubmit": "Create rule",
+      "saveChanges": "Save rule"
+    },
+    "fields": {
+      "name": "Rule name",
+      "namePlaceholder": "e.g. Weekday evening rate",
+      "court": "Court",
+      "courtHelp": "Choose a specific court or leave it for all courts.",
+      "price": "Slot price (ARS)",
+      "pricePlaceholder": "e.g. 32.000",
+      "priceHelp": "Enter the amount in pesos. Examples: 32.000 or 32.050,50.",
+      "pricePreviewOnly": "Parsed amount: {{price}}.",
+      "pricePreviewWithDeposit": "Parsed amount: {{price}} · Deposit ({{percent}} %): {{deposit}}.",
+      "priority": "Priority",
+      "priorityHelp": "Whole number from 0 to 100. Higher numbers take precedence.",
+      "weekdays": "Weekdays",
+      "startsAt": "From",
+      "endsAt": "To",
+      "endsAtHelp": "You can pick hours after midnight up to 06:00 (next day)."
+    },
+    "validation": {
+      "nameRequired": "Enter a name for the rule.",
+      "nameMaxLength": "Name must be at most 60 characters.",
+      "priceRequired": "Enter a price.",
+      "pricePositive": "Price must be greater than zero.",
+      "priceTooLarge": "Price exceeds the maximum allowed.",
+      "priceInvalid": "Check the amount format. Use e.g. 32.000, 32000, or 32.050,50.",
+      "priorityRange": "Enter a whole number between 0 and 100.",
+      "weekdaysRequired": "Choose at least one weekday.",
+      "endAfterStart": "End time must be after start time."
+    },
+    "preview": {
+      "heading": "Weekly preview",
+      "subtitle": "Each time slot shows its resulting price with the saved rules.",
+      "subtitleDraft": "Showing time slots with the rule you are editing before saving.",
+      "draftActiveBadge": "Unsaved preview",
+      "courtLabel": "Court to preview",
+      "dayTabsLabel": "Choose weekday",
+      "noCourtsTitle": "No courts to preview",
+      "noCourtsDescription": "Create a court first to preview available time slots.",
+      "closed": "Closed",
+      "closedDayBody": "The club is closed on this day.",
+      "noSlotsForLength": "No slot fits within the opening hours.",
+      "notBookable": "Can't be booked",
+      "unsavedChange": "Unsaved change"
+    },
+    "deleteDialog": {
+      "title": "Delete pricing rule",
+      "description": "This removes the rule from future availability lookups.",
+      "existingBookingsNote": "Existing bookings keep their original price and deposit.",
+      "confirm": "Delete rule",
+      "deleting": "Deleting…"
+    },
+    "toasts": {
+      "created": "Pricing rule created.",
+      "updated": "Pricing rule updated.",
+      "deleted": "Pricing rule deleted."
+    }
   },
   "team": {
     "title": "Team",
-    "heading": "Club team"
+    "heading": "Club team",
+    "subtitle": "Add people who already have a Doble Pared account as owner or staff. The club always needs at least one owner.",
+    "addHeading": "Add member",
+    "listHeading": "Current members",
+    "countOne": "1 member",
+    "count": "{{count}} members",
+    "addSubmit": "Add to team",
+    "adding": "Adding…",
+    "remove": "Remove",
+    "errorTitle": "We couldn't load the club team",
+    "emptyTitle": "No team members yet",
+    "emptyDescription": "Add a team member using their registered email.",
+    "fields": {
+      "email": "Account email",
+      "emailPlaceholder": "name@club.com",
+      "emailHelp": "The person must already have an account with this email.",
+      "role": "Role",
+      "roleHelp": "Owner can edit settings and team; Staff manages the agenda and reads settings."
+    },
+    "validation": {
+      "emailRequired": "Enter an email address.",
+      "emailInvalid": "Enter a valid email address.",
+      "userNotFound": "No account exists with that email. Ask them to sign up on Doble Pared first.",
+      "alreadyMember": "That person is already on the club team."
+    },
+    "removeDialog": {
+      "title": "Remove from team",
+      "description": "This person will lose access to the club panel.",
+      "body": "Remove {{name}} ({{email}}) from the team?",
+      "selfWarning": "You will lose your own access to this club's panel.",
+      "confirm": "Remove from team",
+      "removing": "Removing…",
+      "lastOwnerError": "You can't remove the club's only owner. Add another owner before removing this person."
+    },
+    "toasts": {
+      "added": "Member added to the team.",
+      "removed": "Member removed from the team."
+    }
   }
 }

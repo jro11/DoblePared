@@ -554,4 +554,149 @@ describe('PlayerLayoutComponent and AdminLayoutComponent', () => {
       window.matchMedia = origMatchMedia;
     }
   });
+
+  it.each([
+    {
+      role: 'OWNER' as const,
+      expectedPaths: [
+        '/admin/club-1/agenda',
+        '/admin/club-1/reservas',
+        '/admin/club-1/turnos-fijos',
+        '/admin/club-1/estadisticas',
+        '/admin/club-1/configuracion/club',
+        '/admin/club-1/configuracion/canchas',
+        '/admin/club-1/configuracion/horarios',
+        '/admin/club-1/configuracion/precios',
+        '/admin/club-1/configuracion/equipo',
+      ],
+    },
+    {
+      role: 'STAFF' as const,
+      expectedPaths: [
+        '/admin/club-1/agenda',
+        '/admin/club-1/reservas',
+        '/admin/club-1/turnos-fijos',
+        '/admin/club-1/configuracion/club',
+        '/admin/club-1/configuracion/canchas',
+        '/admin/club-1/configuracion/horarios',
+        '/admin/club-1/configuracion/precios',
+      ],
+    },
+  ])(
+    'AdminLayout desktop and phone menu links navigate to real routes and mark the active link for $role',
+    async ({ role, expectedPaths }) => {
+      await TestBed.configureTestingModule({
+        imports: [AppShellTestComponent],
+        providers: [
+          provideHttpClient(),
+          provideRouter([
+            {
+              path: 'admin/:clubId',
+              component: AdminLayoutComponent,
+              children: [
+                { path: 'agenda', component: RoutedOtherPageComponent },
+                { path: 'reservas', component: RoutedOtherPageComponent },
+                { path: 'turnos-fijos', component: RoutedOtherPageComponent },
+                { path: 'estadisticas', component: RoutedOtherPageComponent },
+                {
+                  path: 'configuracion',
+                  children: [
+                    { path: 'club', component: RoutedOtherPageComponent },
+                    { path: 'canchas', component: RoutedOtherPageComponent },
+                    { path: 'horarios', component: RoutedOtherPageComponent },
+                    { path: 'precios', component: RoutedOtherPageComponent },
+                    { path: 'equipo', component: RoutedOtherPageComponent },
+                  ],
+                },
+              ],
+            },
+            { path: '**', component: RoutedOtherPageComponent },
+          ]),
+          provideTransloco({
+            config: {
+              availableLangs: ['es', 'en'],
+              defaultLang: 'es',
+              reRenderOnLangChange: true,
+            },
+            loader: CommonEsLoader,
+          }),
+        ],
+      }).compileComponents();
+
+      const session = TestBed.inject(SessionService);
+      session.setSession({
+        authenticated: true,
+        demo: false,
+        user: {
+          id: 'u-1',
+          email: role === 'OWNER' ? 'owner@example.com' : 'staff@example.com',
+          fullName: 'Admin User',
+          phone: null,
+          locale: 'es',
+          emailVerified: true,
+        },
+        memberships: [
+          { clubId: 'club-1', clubSlug: 'club-demo', clubName: 'Club Demo', role },
+        ],
+      });
+
+      const router = TestBed.inject(Router);
+      const fixture = TestBed.createComponent(AppShellTestComponent);
+      await router.navigateByUrl('/admin/club-1/agenda');
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      const el = fixture.nativeElement as HTMLElement;
+
+      // Desktop sidebar links
+      const desktopLinks = Array.from(el.querySelectorAll('aside nav a')) as HTMLAnchorElement[];
+      expect(desktopLinks).toHaveLength(expectedPaths.length);
+
+      for (let i = 0; i < expectedPaths.length; i += 1) {
+        const link = desktopLinks[i];
+        link.click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+
+        expect(router.url).toBe(expectedPaths[i]);
+        expect(link.classList.contains('bg-ink')).toBe(true);
+        expect(link.classList.contains('text-surface')).toBe(true);
+      }
+
+      // Phone drawer links
+      const menuBtn = el.querySelector('header button[aria-expanded]') as HTMLButtonElement;
+      for (let i = 0; i < expectedPaths.length; i += 1) {
+        menuBtn.click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+
+        const drawerLinks = Array.from(
+          el.querySelectorAll('app-drawer nav a[href^="/admin/club-1/"]'),
+        ) as HTMLAnchorElement[];
+        expect(drawerLinks).toHaveLength(expectedPaths.length);
+
+        drawerLinks[i].click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+
+        expect(router.url).toBe(expectedPaths[i]);
+
+        // Reopen to confirm active state on the drawer link too
+        menuBtn.click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        const reopenedDrawerLinks = Array.from(
+          el.querySelectorAll('app-drawer nav a[href^="/admin/club-1/"]'),
+        ) as HTMLAnchorElement[];
+        expect(reopenedDrawerLinks[i].classList.contains('bg-ink')).toBe(true);
+        expect(reopenedDrawerLinks[i].classList.contains('text-surface')).toBe(true);
+
+        // Close drawer via close button
+        const closeBtn = el.querySelector('app-drawer button[aria-label]') as HTMLButtonElement;
+        closeBtn.click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+      }
+    },
+  );
 });
