@@ -448,6 +448,78 @@ export function durationChoicesForKind(kind: 'MANUAL' | 'BLOCK'): readonly numbe
   return [30, 60, 90, 120, 180, 240, 360, 480, 720, 1440];
 }
 
+const MAX_PRICE_CENTS = 10_000_000_000n;
+
+function padFractionToCents(fraction: string): string {
+  return fraction.length === 1 ? `${fraction}0` : fraction;
+}
+
+/**
+ * Parses Argentine and standard price strings into integer cents.
+ * Accepts "7200", "7.200", "40.000,50", "40000,5", "0";
+ * refuses scientific notation ("4e4"), negatives ("-5"), and malformed separators ("1.0000").
+ */
+export function parsePriceToCents(raw: string): number | null {
+  const cleaned = raw.trim().replace(/^\$/, '').trim();
+  if (!cleaned || !/^[0-9.,]+$/.test(cleaned)) {
+    return null;
+  }
+
+  const hasDot = cleaned.includes('.');
+  const hasComma = cleaned.includes(',');
+  let wholeStr: string;
+  let decimalStr = '00';
+
+  if (hasDot && hasComma) {
+    if (cleaned.lastIndexOf(',') > cleaned.lastIndexOf('.')) {
+      if (!/^[1-9]\d{0,2}(\.\d{3})+,\d{1,2}$/.test(cleaned)) {
+        return null;
+      }
+      const [intPart, decPart] = cleaned.split(',');
+      wholeStr = intPart.replaceAll('.', '');
+      decimalStr = padFractionToCents(decPart);
+    } else {
+      if (!/^[1-9]\d{0,2}(,\d{3})+\.\d{1,2}$/.test(cleaned)) {
+        return null;
+      }
+      const [intPart, decPart] = cleaned.split('.');
+      wholeStr = intPart.replaceAll(',', '');
+      decimalStr = padFractionToCents(decPart);
+    }
+  } else if (hasDot) {
+    if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(cleaned)) {
+      wholeStr = cleaned.replaceAll('.', '');
+    } else if (/^\d+\.\d{1,2}$/.test(cleaned)) {
+      const [intPart, decPart] = cleaned.split('.');
+      wholeStr = intPart;
+      decimalStr = padFractionToCents(decPart);
+    } else {
+      return null;
+    }
+  } else if (hasComma) {
+    if (/^[1-9]\d{0,2}(,\d{3})+$/.test(cleaned)) {
+      wholeStr = cleaned.replaceAll(',', '');
+    } else if (/^\d+,\d{1,2}$/.test(cleaned)) {
+      const [intPart, decPart] = cleaned.split(',');
+      wholeStr = intPart;
+      decimalStr = padFractionToCents(decPart);
+    } else {
+      return null;
+    }
+  } else {
+    if (!/^\d+$/.test(cleaned)) {
+      return null;
+    }
+    wholeStr = cleaned;
+  }
+
+  const cents = BigInt(wholeStr) * 100n + BigInt(decimalStr);
+  if (cents < 0n || cents > MAX_PRICE_CENTS) {
+    return null;
+  }
+  return Number(cents);
+}
+
 function floorToRow(minute: number): number {
   return Math.floor(minute / AGENDA_ROW_MINUTES) * AGENDA_ROW_MINUTES;
 }

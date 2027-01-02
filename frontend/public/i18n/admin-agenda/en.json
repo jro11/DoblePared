@@ -109,7 +109,8 @@
       "nameRequired": "Enter the customer's name.",
       "reasonRequired": "Enter a reason for the block.",
       "priceInvalid": "Enter a valid amount of 0 or more.",
-      "courtRequired": "Select an active court."
+      "courtRequired": "Select an active court.",
+      "dateRequired": "Choose a date."
     },
     "durationMinutes": "{{minutes}} min",
     "durationHours": "{{hours}} h",
@@ -149,8 +150,10 @@
     "blockReasonLabel": "Block reason",
     "notesPlaceholder": "Add a note for the team...",
     "saveNotes": "Save note",
+    "saveReason": "Save reason",
     "notesRequiredForBlock": "A block must have a reason.",
     "notesSavedToast": "Note saved.",
+    "reasonSavedToast": "Reason saved.",
     "statusUpdatedToast": "Status updated.",
     "balanceUpdatedToast": "Balance updated.",
     "cancelBooking": "Cancel booking",

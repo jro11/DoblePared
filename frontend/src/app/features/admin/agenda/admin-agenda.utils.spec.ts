@@ -10,6 +10,7 @@ import {
   formatHoldRemaining,
   formatMinuteLabel,
   minuteOfDayInTimeZone,
+  parsePriceToCents,
   resolveBlockKind,
 } from './admin-agenda.utils';
 
@@ -319,5 +320,16 @@ describe('admin-agenda.utils', () => {
       'https://wa.me/543515550101?text=Hola%20Ana',
     );
     expect(buildWhatsAppUrl('---', 'Hola')).toBeNull();
+  });
+
+  it('parses Argentine price strings into integer cents and refuses malformed values', () => {
+    expect(parsePriceToCents('7200')).toBe(720_000);
+    expect(parsePriceToCents('7.200')).toBe(720_000);
+    expect(parsePriceToCents('40.000,50')).toBe(4_000_050);
+    expect(parsePriceToCents('40000,5')).toBe(4_000_050);
+    expect(parsePriceToCents('0')).toBe(0);
+    expect(parsePriceToCents('4e4')).toBeNull();
+    expect(parsePriceToCents('-5')).toBeNull();
+    expect(parsePriceToCents('1.0000')).toBeNull();
   });
 });

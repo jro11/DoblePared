@@ -1,9 +1,12 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
+  ElementRef,
   inject,
+  Injector,
   input,
   model,
   output,
@@ -56,23 +59,26 @@ import {
       side="right"
     >
       @if (booking(); as current) {
-        <div class="flex flex-col gap-5" data-testid="booking-detail-drawer">
+        <div class="flex min-w-0 max-w-full flex-col gap-5" data-testid="booking-detail-drawer">
           <!-- Header summary -->
-          <div class="flex flex-col gap-2 border-b border-line pb-4">
-            <div class="flex flex-wrap items-center gap-2">
+          <div class="flex min-w-0 flex-col gap-2 border-b border-line pb-4">
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
               <span
-                class="rounded-[var(--radius-ui)] border border-line bg-bg px-2 py-0.5 text-small font-bold text-ink"
+                class="max-w-full break-words rounded-[var(--radius-ui)] border border-line bg-bg px-2 py-0.5 text-small font-bold text-ink"
               >
                 {{ 'admin-agenda.kinds.' + blockKind() | transloco }}
               </span>
 
               @if (!isBlock()) {
-                <app-status-tag [bookingStatus]="current.status" />
+                <app-status-tag
+                  class="max-w-full [&>span]:max-w-full [&>span]:whitespace-normal [&>span]:break-words"
+                  [bookingStatus]="current.status"
+                />
               }
 
               @if (holdRemaining(); as rem) {
                 <span
-                  class="rounded-[var(--radius-ui)] border border-warn/40 bg-held px-2 py-0.5 text-small font-bold text-warn tabular-nums"
+                  class="max-w-full break-words rounded-[var(--radius-ui)] border border-warn/40 bg-held px-2 py-0.5 text-small font-bold text-warn tabular-nums"
                 >
                   {{ 'admin-agenda.detail.holdExpires' | transloco: { remaining: rem } }}
                 </span>
@@ -87,7 +93,7 @@ import {
               }
             </h3>
 
-            <p class="text-small text-muted tabular-nums">
+            <p class="break-words text-small text-muted tabular-nums">
               {{ 'admin-agenda.detail.reference' | transloco }}:
               <span class="font-bold text-ink">{{ current.reference }}</span>
             </p>
@@ -97,24 +103,24 @@ import {
             <div
               role="alert"
               data-testid="detail-action-error"
-              class="rounded-[var(--radius-ui)] border border-danger/50 border-l-4 border-l-danger bg-danger-tint px-3.5 py-2.5 text-small font-semibold text-danger"
+              class="min-w-0 break-words rounded-[var(--radius-ui)] border border-danger/50 border-l-4 border-l-danger bg-danger-tint px-3.5 py-2.5 text-small font-semibold text-danger"
             >
               {{ 'admin-agenda.detail.actionError' | transloco }}
             </div>
           }
 
           <!-- Core metadata -->
-          <dl class="grid grid-cols-1 gap-3 text-small">
-            <div class="flex flex-col gap-0.5">
+          <dl class="grid min-w-0 grid-cols-1 gap-3 text-small">
+            <div class="flex min-w-0 flex-col gap-0.5">
               <dt class="font-semibold text-muted">{{ 'admin-agenda.detail.court' | transloco }}</dt>
-              <dd class="flex flex-wrap items-center gap-2 text-body font-bold text-ink">
-                <span>{{ current.court.name }}</span>
+              <dd class="flex min-w-0 flex-wrap items-center gap-2 text-body font-bold break-words text-ink">
+                <span class="break-words">{{ current.court.name }}</span>
                 <span class="text-small font-normal text-muted">
                   ({{ 'ui.sports.' + current.court.sport | transloco }})
                 </span>
                 @if (!courtActive()) {
                   <span
-                    class="rounded-[var(--radius-ui)] border border-line bg-taken px-1.5 py-0.5 text-small font-semibold text-muted"
+                    class="max-w-full break-words rounded-[var(--radius-ui)] border border-line bg-taken px-1.5 py-0.5 text-small font-semibold text-muted"
                   >
                     {{ 'admin-agenda.grid.inactiveCourt' | transloco }}
                   </span>
@@ -122,11 +128,11 @@ import {
               </dd>
             </div>
 
-            <div class="flex flex-col gap-0.5">
+            <div class="flex min-w-0 flex-col gap-0.5">
               <dt class="font-semibold text-muted">
                 {{ 'admin-agenda.detail.dateTime' | transloco }}
               </dt>
-              <dd class="text-body font-bold text-ink tabular-nums">
+              <dd class="min-w-0 break-words text-body font-bold text-ink tabular-nums">
                 {{ current.startsAt | clubTime: timeZone() : 'date' }},
                 {{ current.startsAt | clubTime: timeZone() : 'time' }}–{{
                   current.endsAt | clubTime: timeZone() : 'time'
@@ -136,37 +142,39 @@ import {
 
             @if (!isBlock()) {
               @if (current.customerPhone) {
-                <div class="flex flex-col gap-0.5">
+                <div class="flex min-w-0 flex-col gap-0.5">
                   <dt class="font-semibold text-muted">
                     {{ 'admin-agenda.detail.phone' | transloco }}
                   </dt>
-                  <dd class="text-body text-ink tabular-nums">{{ current.customerPhone }}</dd>
+                  <dd class="min-w-0 break-words text-body text-ink tabular-nums">
+                    {{ current.customerPhone }}
+                  </dd>
                 </div>
               }
 
               @if (current.customerEmail) {
-                <div class="flex flex-col gap-0.5">
+                <div class="flex min-w-0 flex-col gap-0.5">
                   <dt class="font-semibold text-muted">
                     {{ 'admin-agenda.detail.email' | transloco }}
                   </dt>
-                  <dd class="break-words text-body text-ink">{{ current.customerEmail }}</dd>
+                  <dd class="min-w-0 break-all text-body text-ink">{{ current.customerEmail }}</dd>
                 </div>
               }
             }
           </dl>
 
           @if (!isBlock() && (current.registeredPlayer || current.seriesId)) {
-            <div class="flex flex-wrap gap-2">
+            <div class="flex min-w-0 flex-wrap gap-2">
               @if (current.registeredPlayer) {
                 <span
-                  class="rounded-[var(--radius-ui)] border border-line bg-bg px-2 py-0.5 text-small font-semibold text-ink"
+                  class="max-w-full break-words rounded-[var(--radius-ui)] border border-line bg-bg px-2 py-0.5 text-small font-semibold text-ink"
                 >
                   {{ 'admin-agenda.detail.registeredPlayer' | transloco }}
                 </span>
               }
               @if (current.seriesId) {
                 <span
-                  class="rounded-[var(--radius-ui)] border border-court/35 bg-court-tint px-2 py-0.5 text-small font-semibold text-court-strong"
+                  class="max-w-full break-words rounded-[var(--radius-ui)] border border-court/35 bg-court-tint px-2 py-0.5 text-small font-semibold text-court-strong"
                 >
                   {{ 'admin-agenda.detail.recurringSeries' | transloco }}
                 </span>
@@ -175,7 +183,7 @@ import {
           }
 
           @if (current.cancelledBy) {
-            <p class="text-small font-semibold text-danger">
+            <p class="min-w-0 break-words text-small font-semibold text-danger">
               {{
                 (current.cancelledBy === 'CLUB'
                   ? 'admin-agenda.detail.cancelledByClub'
@@ -186,43 +194,57 @@ import {
 
           <!-- Amounts (non-blocks only) -->
           @if (!isBlock()) {
-            <section class="rounded-[var(--radius-ui)] border border-line bg-bg p-3.5">
-              <h4 class="text-small font-bold uppercase text-muted">
+            <section class="min-w-0 max-w-full rounded-[var(--radius-ui)] border border-line bg-bg p-3.5">
+              <h4 class="text-small font-bold uppercase break-words text-muted">
                 {{ 'admin-agenda.detail.paymentSection' | transloco }}
               </h4>
-              <dl class="mt-2.5 flex flex-col gap-1.5 text-small">
-                <div class="flex items-center justify-between gap-2">
-                  <dt class="text-muted">{{ 'admin-agenda.detail.totalPrice' | transloco }}</dt>
-                  <dd class="font-bold text-ink tabular-nums">{{ current.priceCents | money }}</dd>
+              <dl class="mt-2.5 flex min-w-0 flex-col gap-1.5 text-small">
+                <div class="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                  <dt class="min-w-0 break-words text-muted">
+                    {{ 'admin-agenda.detail.totalPrice' | transloco }}
+                  </dt>
+                  <dd class="min-w-0 break-words font-bold text-ink tabular-nums">
+                    {{ current.priceCents | money }}
+                  </dd>
                 </div>
-                <div class="flex items-center justify-between gap-2">
-                  <dt class="text-muted">{{ 'admin-agenda.detail.deposit' | transloco }}</dt>
-                  <dd class="font-bold text-ink tabular-nums">
+                <div class="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                  <dt class="min-w-0 break-words text-muted">
+                    {{ 'admin-agenda.detail.deposit' | transloco }}
+                  </dt>
+                  <dd class="min-w-0 break-words font-bold text-ink tabular-nums">
                     {{ current.depositCents | money }}
                   </dd>
                 </div>
-                <div class="flex items-center justify-between gap-2 border-t border-line pt-1.5">
-                  <dt class="font-semibold text-ink">
-                    {{ 'admin-agenda.detail.balance' | transloco }}
-                  </dt>
-                  <dd class="flex items-center gap-2 font-bold text-ink tabular-nums">
-                    <span>{{ actions().balanceCents | money }}</span>
-                    @if (current.balancePaidAt) {
-                      <app-status-tag
-                        tone="success"
-                        [label]="'admin-agenda.detail.balancePaid' | transloco"
-                      />
-                    } @else if (actions().balanceCents > 0) {
-                      <app-status-tag
-                        tone="neutral"
-                        [label]="'admin-agenda.detail.balancePending' | transloco"
-                      />
-                    }
-                  </dd>
-                </div>
+                @if (showBalance()) {
+                  <div
+                    class="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-line pt-1.5"
+                  >
+                    <dt class="min-w-0 break-words font-semibold text-ink">
+                      {{ 'admin-agenda.detail.balance' | transloco }}
+                    </dt>
+                    <dd
+                      class="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-2 gap-y-1 font-bold text-ink tabular-nums"
+                    >
+                      <span class="break-words">{{ actions().balanceCents | money }}</span>
+                      @if (current.balancePaidAt) {
+                        <app-status-tag
+                          class="max-w-full [&>span]:max-w-full [&>span]:whitespace-normal [&>span]:break-words"
+                          tone="success"
+                          [label]="'admin-agenda.detail.balancePaid' | transloco"
+                        />
+                      } @else if (actions().balanceCents > 0) {
+                        <app-status-tag
+                          class="max-w-full [&>span]:max-w-full [&>span]:whitespace-normal [&>span]:break-words"
+                          tone="neutral"
+                          [label]="'admin-agenda.detail.balancePending' | transloco"
+                        />
+                      }
+                    </dd>
+                  </div>
+                }
               </dl>
               @if (current.refund) {
-                <p class="pt-2 text-small font-semibold text-turf tabular-nums">
+                <p class="pt-2 break-words text-small font-semibold text-turf tabular-nums">
                   {{
                     'admin-agenda.detail.refundedAmount'
                       | transloco: { amount: (current.refund.amountCents | money) }
@@ -234,85 +256,90 @@ import {
 
           <!-- Status & quick actions -->
           @if (!cancelMode()) {
-            <section class="flex flex-col gap-2.5 border-t border-line pt-4">
-              <h4 class="text-small font-bold uppercase text-muted">
-                {{ 'admin-agenda.detail.actionsSection' | transloco }}
-              </h4>
-
-              @if (actions().canMarkCompleted || actions().canMarkNoShow) {
-                <div class="flex flex-wrap gap-2">
-                  @if (actions().canMarkCompleted) {
-                    <app-button
-                      variant="secondary"
-                      size="sm"
-                      data-testid="action-mark-completed"
-                      [busy]="busyAction() === 'COMPLETED'"
-                      [disabled]="busyAction() !== null && busyAction() !== 'COMPLETED'"
-                      (click)="updateStatus('COMPLETED')"
-                    >
-                      {{ 'admin-agenda.detail.markCompleted' | transloco }}
-                    </app-button>
-                  }
-
-                  @if (actions().canMarkNoShow) {
-                    <app-button
-                      variant="secondary"
-                      size="sm"
-                      data-testid="action-mark-no-show"
-                      [busy]="busyAction() === 'NO_SHOW'"
-                      [disabled]="busyAction() !== null && busyAction() !== 'NO_SHOW'"
-                      (click)="updateStatus('NO_SHOW')"
-                    >
-                      {{ 'admin-agenda.detail.markNoShow' | transloco }}
-                    </app-button>
-                  }
-                </div>
-              } @else if (actions().statusLockedBeforeStart) {
-                <p class="text-small text-muted" data-testid="status-locked-before-start">
-                  {{ 'admin-agenda.detail.statusLockedBeforeStart' | transloco }}
-                </p>
-              } @else if (actions().correctionWindowClosed) {
-                <p class="text-small text-muted" data-testid="correction-window-closed">
-                  {{ 'admin-agenda.detail.correctionWindowClosed' | transloco }}
-                </p>
-              }
-
-              @if (actions().canRecordBalance) {
-                <app-button
-                  variant="secondary"
-                  size="sm"
-                  data-testid="action-toggle-balance"
-                  [busy]="busyAction() === 'BALANCE'"
-                  [disabled]="busyAction() !== null && busyAction() !== 'BALANCE'"
-                  (click)="toggleBalancePaid(!current.balancePaidAt)"
+            @if (hasQuickActions()) {
+              <section class="flex min-w-0 flex-col gap-2.5 border-t border-line pt-4">
+                <h4
+                  data-testid="detail-actions-heading"
+                  class="text-small font-bold uppercase break-words text-muted"
                 >
-                  @if (current.balancePaidAt) {
-                    {{ 'admin-agenda.detail.undoBalance' | transloco }}
-                  } @else {
-                    {{
-                      'admin-agenda.detail.recordBalance'
-                        | transloco: { amount: (actions().balanceCents | money) }
-                    }}
-                  }
-                </app-button>
-              }
+                  {{ 'admin-agenda.detail.actionsSection' | transloco }}
+                </h4>
 
-              @if (whatsappUrl(); as waHref) {
-                <a
-                  [href]="waHref"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  data-testid="action-whatsapp"
-                  class="inline-flex min-h-[2.75rem] items-center justify-center gap-2 rounded-[var(--radius-ui)] border-2 border-turf bg-surface px-4 py-2 text-small font-bold text-turf no-underline transition-colors duration-[var(--motion-fast)] hover:bg-turf-tint"
-                >
-                  <span>{{ 'admin-agenda.detail.whatsapp' | transloco }}</span>
-                </a>
-              }
-            </section>
+                @if (actions().canMarkCompleted || actions().canMarkNoShow) {
+                  <div class="flex min-w-0 flex-wrap gap-2">
+                    @if (actions().canMarkCompleted) {
+                      <app-button
+                        variant="secondary"
+                        size="sm"
+                        data-testid="action-mark-completed"
+                        [busy]="busyAction() === 'COMPLETED'"
+                        [disabled]="busyAction() !== null && busyAction() !== 'COMPLETED'"
+                        (click)="updateStatus('COMPLETED')"
+                      >
+                        {{ 'admin-agenda.detail.markCompleted' | transloco }}
+                      </app-button>
+                    }
+
+                    @if (actions().canMarkNoShow) {
+                      <app-button
+                        variant="secondary"
+                        size="sm"
+                        data-testid="action-mark-no-show"
+                        [busy]="busyAction() === 'NO_SHOW'"
+                        [disabled]="busyAction() !== null && busyAction() !== 'NO_SHOW'"
+                        (click)="updateStatus('NO_SHOW')"
+                      >
+                        {{ 'admin-agenda.detail.markNoShow' | transloco }}
+                      </app-button>
+                    }
+                  </div>
+                } @else if (actions().statusLockedBeforeStart) {
+                  <p class="break-words text-small text-muted" data-testid="status-locked-before-start">
+                    {{ 'admin-agenda.detail.statusLockedBeforeStart' | transloco }}
+                  </p>
+                } @else if (actions().correctionWindowClosed) {
+                  <p class="break-words text-small text-muted" data-testid="correction-window-closed">
+                    {{ 'admin-agenda.detail.correctionWindowClosed' | transloco }}
+                  </p>
+                }
+
+                @if (actions().canRecordBalance) {
+                  <app-button
+                    variant="secondary"
+                    size="sm"
+                    data-testid="action-toggle-balance"
+                    [busy]="busyAction() === 'BALANCE'"
+                    [disabled]="busyAction() !== null && busyAction() !== 'BALANCE'"
+                    (click)="toggleBalancePaid(!current.balancePaidAt)"
+                  >
+                    @if (current.balancePaidAt) {
+                      {{ 'admin-agenda.detail.undoBalance' | transloco }}
+                    } @else {
+                      {{
+                        'admin-agenda.detail.recordBalance'
+                          | transloco: { amount: (actions().balanceCents | money) }
+                      }}
+                    }
+                  </app-button>
+                }
+
+                @if (whatsappUrl(); as waHref) {
+                  <a
+                    [href]="waHref"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    data-testid="action-whatsapp"
+                    class="inline-flex min-h-[2.75rem] max-w-full flex-wrap items-center justify-center gap-2 rounded-[var(--radius-ui)] border-2 border-turf bg-surface px-4 py-2 text-center text-small font-bold break-words text-turf no-underline transition-colors duration-[var(--motion-fast)] hover:bg-turf-tint"
+                  >
+                    <span>{{ 'admin-agenda.detail.whatsapp' | transloco }}</span>
+                  </a>
+                }
+              </section>
+            }
 
             <!-- Notes editor (reload-safe) -->
             @if (actions().canEditNotes) {
-              <section class="flex flex-col gap-2 border-t border-line pt-4">
+              <section class="flex min-w-0 flex-col gap-2 border-t border-line pt-4">
                 <app-field
                   [label]="
                     (isBlock()
@@ -333,7 +360,7 @@ import {
                   ></textarea>
                 </app-field>
 
-                <div class="flex justify-end">
+                <div class="flex flex-wrap justify-end">
                   <app-button
                     variant="secondary"
                     size="sm"
@@ -342,7 +369,11 @@ import {
                     [disabled]="busyAction() !== null && busyAction() !== 'NOTES'"
                     (click)="saveNotes()"
                   >
-                    {{ 'admin-agenda.detail.saveNotes' | transloco }}
+                    {{
+                      (isBlock()
+                        ? 'admin-agenda.detail.saveReason'
+                        : 'admin-agenda.detail.saveNotes') | transloco
+                    }}
                   </app-button>
                 </div>
               </section>
@@ -370,10 +401,14 @@ import {
           } @else {
             <!-- Two-step cancel confirmation showing exact refund before confirming -->
             <section
-              class="flex flex-col gap-3 rounded-[var(--radius-ui)] border-2 border-danger bg-danger-tint p-4"
+              class="flex min-w-0 max-w-full flex-col gap-3 rounded-[var(--radius-ui)] border-2 border-danger bg-danger-tint p-4"
               data-testid="cancel-confirmation-panel"
             >
-              <h4 class="text-lead text-ink">
+              <h4
+                tabindex="-1"
+                data-testid="cancel-confirmation-heading"
+                class="text-lead break-words text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+              >
                 {{
                   (isBlock()
                     ? 'admin-agenda.detail.cancelBlockHeading'
@@ -381,7 +416,7 @@ import {
                 }}
               </h4>
 
-              <p class="text-small font-semibold text-ink" data-testid="cancel-refund-notice">
+              <p class="break-words text-small font-semibold text-ink" data-testid="cancel-refund-notice">
                 {{ refundNoticeText() }}
               </p>
 
@@ -401,8 +436,9 @@ import {
                 <app-button
                   variant="secondary"
                   size="sm"
+                  data-testid="action-cancel-back"
                   [disabled]="busyAction() === 'CANCEL'"
-                  (click)="cancelMode.set(false)"
+                  (click)="closeCancelConfirmation()"
                 >
                   {{ 'admin-agenda.detail.backToDetail' | transloco }}
                 </app-button>
@@ -434,6 +470,8 @@ export class AdminBookingDetailDrawerComponent {
   private readonly locale = inject(LocaleService);
   private readonly transloco = inject(TranslocoService);
   private readonly toast = inject(ToastService);
+  private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   private readonly i18nEvent = toSignal(this.transloco.events$);
 
   readonly open = model(false);
@@ -463,6 +501,23 @@ export class AdminBookingDetailDrawerComponent {
   });
 
   protected readonly isBlock = computed(() => this.blockKind() === 'BLOCK');
+
+  protected readonly showBalance = computed(() => {
+    const current = this.booking();
+    return Boolean(current && current.status !== 'CANCELLED' && current.status !== 'EXPIRED');
+  });
+
+  protected readonly hasQuickActions = computed(() => {
+    const a = this.actions();
+    return Boolean(
+      a.canMarkCompleted ||
+        a.canMarkNoShow ||
+        a.statusLockedBeforeStart ||
+        a.correctionWindowClosed ||
+        a.canRecordBalance ||
+        this.whatsappUrl(),
+    );
+  });
 
   protected readonly actions = computed(() => {
     const current = this.booking();
@@ -575,6 +630,28 @@ export class AdminBookingDetailDrawerComponent {
   protected openCancelConfirmation(): void {
     this.actionError.set(false);
     this.cancelMode.set(true);
+    afterNextRender(
+      () => {
+        const target = this.hostEl.nativeElement.querySelector<HTMLElement>(
+          '[data-testid="cancel-confirmation-heading"]',
+        );
+        target?.focus();
+      },
+      { injector: this.injector },
+    );
+  }
+
+  protected closeCancelConfirmation(): void {
+    this.cancelMode.set(false);
+    afterNextRender(
+      () => {
+        const target = this.hostEl.nativeElement.querySelector<HTMLElement>(
+          '[data-testid="action-open-cancel"] button',
+        );
+        target?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   protected async updateStatus(targetStatus: 'COMPLETED' | 'NO_SHOW'): Promise<void> {
@@ -641,7 +718,13 @@ export class AdminBookingDetailDrawerComponent {
         body: { notes: trimmed },
       });
       this.notesDraft.set(next.notes ?? '');
-      this.toast.success(this.transloco.translate('admin-agenda.detail.notesSavedToast'));
+      this.toast.success(
+        this.transloco.translate(
+          this.isBlock()
+            ? 'admin-agenda.detail.reasonSavedToast'
+            : 'admin-agenda.detail.notesSavedToast',
+        ),
+      );
       this.updated.emit(next);
     } catch {
       this.actionError.set(true);

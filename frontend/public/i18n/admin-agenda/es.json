@@ -109,7 +109,8 @@
       "nameRequired": "Ingresá el nombre de quien reserva.",
       "reasonRequired": "Ingresá el motivo del bloqueo.",
       "priceInvalid": "Ingresá un monto válido mayor o igual a 0.",
-      "courtRequired": "Elegí una cancha activa."
+      "courtRequired": "Elegí una cancha activa.",
+      "dateRequired": "Elegí una fecha."
     },
     "durationMinutes": "{{minutes}} min",
     "durationHours": "{{hours}} h",
@@ -149,8 +150,10 @@
     "blockReasonLabel": "Motivo del bloqueo",
     "notesPlaceholder": "Agregá una nota para el equipo...",
     "saveNotes": "Guardar nota",
+    "saveReason": "Guardar motivo",
     "notesRequiredForBlock": "El bloqueo necesita un motivo.",
     "notesSavedToast": "Nota guardada.",
+    "reasonSavedToast": "Motivo guardado.",
     "statusUpdatedToast": "Estado actualizado.",
     "balanceUpdatedToast": "Saldo actualizado.",
     "cancelBooking": "Cancelar reserva",

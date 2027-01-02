@@ -1,5 +1,6 @@
 import { DOCUMENT } from '@angular/common';
 import {
+  afterNextRender,
   afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
@@ -7,6 +8,7 @@ import {
   DestroyRef,
   ElementRef,
   inject,
+  Injector,
   signal,
   viewChild,
 } from '@angular/core';
@@ -81,7 +83,13 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
         <div class="flex flex-wrap items-start justify-between gap-4">
           <div class="min-w-0 space-y-1">
             <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h1 class="text-title text-ink">{{ 'admin-agenda.heading' | transloco }}</h1>
+              <h1
+                #pageHeading
+                tabindex="-1"
+                class="text-title text-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+              >
+                {{ 'admin-agenda.heading' | transloco }}
+              </h1>
               @if (state() === 'success') {
                 <span class="text-small font-semibold text-muted" data-testid="agenda-summary">
                   @if ((gridModel()?.totalBookings ?? 0) === 0) {
@@ -474,32 +482,29 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                           </div>
                         }
 
-                        <!-- Phone "now" indicator: pill right-aligned in col 1 (never covers left hour labels), bar across col 2 -->
+                        <!-- Phone "now" indicator: unified row container so pill and bar always share vertical center -->
                         @if (nowIndicator(); as now) {
                           <div
                             #phoneNowLineEl
                             data-testid="agenda-phone-now-line"
                             aria-hidden="true"
-                            class="pointer-events-none relative z-30 flex -translate-y-1/2 items-center justify-end pr-1 self-start"
-                            [style.grid-column]="1"
+                            class="pointer-events-none relative z-20 flex w-full -translate-y-1/2 items-center self-start"
+                            style="grid-column: 1 / -1;"
                             [style.grid-row]="now.rowIndex"
                             [style.top.%]="now.offsetPercentInRow"
                           >
-                            <span
-                              data-testid="agenda-phone-now-pill"
-                              class="rounded-[var(--radius-ui)] border-2 border-ink bg-ball px-1 py-0.5 text-small font-extrabold leading-none text-ink tabular-nums"
-                            >
-                              {{ now.timeLabel }}
-                            </span>
-                          </div>
-                          <div
-                            aria-hidden="true"
-                            class="pointer-events-none relative z-20 -translate-y-1/2 self-start"
-                            [style.grid-column]="2"
-                            [style.grid-row]="now.rowIndex"
-                            [style.top.%]="now.offsetPercentInRow"
-                          >
-                            <div class="h-1.5 w-full border-y border-ink bg-ball"></div>
+                            <div class="flex w-[6.75rem] shrink-0 items-center justify-end pr-1">
+                              <span
+                                data-testid="agenda-phone-now-pill"
+                                class="rounded-[var(--radius-ui)] border-2 border-ink bg-ball px-1 py-0.5 text-small font-extrabold leading-none text-ink tabular-nums"
+                              >
+                                {{ now.timeLabel }}
+                              </span>
+                            </div>
+                            <div
+                              data-testid="agenda-phone-now-bar"
+                              class="h-1.5 flex-1 border-y border-ink bg-ball"
+                            ></div>
                           </div>
                         }
                       </div>
@@ -577,7 +582,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                 >
                   <!-- Sticky corner cell -->
                   <div
-                    class="sticky top-0 left-0 z-30 flex items-end justify-start border-r border-b-[3px] border-r-line border-b-ink bg-surface px-2.5 py-2.5"
+                    class="sticky top-0 left-0 z-40 flex items-end justify-start border-r border-b-[3px] border-r-line border-b-ink bg-surface px-2.5 py-2.5"
                     style="grid-column: 1; grid-row: 1;"
                   >
                     <span class="text-small font-bold text-muted uppercase">
@@ -588,7 +593,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                   <!-- Court headers -->
                   @for (col of model.courts; track col.court.id; let cIdx = $index) {
                     <div
-                      class="sticky top-0 z-20 flex flex-col justify-between gap-1 border-b-[3px] border-b-ink bg-surface px-3 py-2.5"
+                      class="sticky top-0 z-30 flex flex-col justify-between gap-1 border-b-[3px] border-b-ink bg-surface px-3 py-2.5"
                       [class.border-l]="cIdx > 0"
                       [class.border-l-line]="cIdx > 0"
                       [style.grid-column]="cIdx + 2"
@@ -702,7 +707,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                     }
                   }
 
-                  <!-- Desktop "Now" line: right-aligned pill in col 1 (never covers left hour labels) + ball/ink bar across courts -->
+                  <!-- Desktop "Now" line: unified relative row container so pill (sticky left-0 only) and bar always share vertical center -->
                   @if (nowIndicator(); as now) {
                     <div
                       #desktopNowLineEl
@@ -711,26 +716,24 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                       [attr.aria-label]="
                         'admin-agenda.grid.nowLine' | transloco: { time: now.timeLabel }
                       "
-                      class="pointer-events-none sticky left-0 z-30 flex -translate-y-1/2 items-center justify-end pr-1 self-start"
-                      [style.grid-column]="1"
+                      class="pointer-events-none relative z-20 flex w-full -translate-y-1/2 items-center self-start"
+                      style="grid-column: 1 / -1;"
                       [style.grid-row]="now.rowIndex + 1"
                       [style.top.%]="now.offsetPercentInRow"
                     >
-                      <span
-                        data-testid="agenda-now-pill"
-                        class="rounded-[var(--radius-ui)] border-2 border-ink bg-ball px-1 py-0.5 text-small font-extrabold leading-none text-ink tabular-nums"
-                      >
-                        {{ now.timeLabel }}
-                      </span>
-                    </div>
-                    <div
-                      aria-hidden="true"
-                      class="pointer-events-none relative z-20 -translate-y-1/2 self-start"
-                      style="grid-column: 2 / -1;"
-                      [style.grid-row]="now.rowIndex + 1"
-                      [style.top.%]="now.offsetPercentInRow"
-                    >
-                      <div class="h-1.5 w-full border-y border-ink bg-ball"></div>
+                      <div class="sticky left-0 z-20 flex w-[7.25rem] shrink-0 items-center justify-end pr-1">
+                        <span
+                          data-testid="agenda-now-pill"
+                          class="rounded-[var(--radius-ui)] border-2 border-ink bg-ball px-1 py-0.5 text-small font-extrabold leading-none text-ink tabular-nums"
+                        >
+                          {{ now.timeLabel }}
+                        </span>
+                      </div>
+                      <div
+                        data-testid="agenda-now-bar"
+                        aria-hidden="true"
+                        class="h-1.5 flex-1 border-y border-ink bg-ball"
+                      ></div>
                     </div>
                   }
                 </div>
@@ -775,7 +778,9 @@ export class AdminAgendaPageComponent {
   private readonly i18nEvent = toSignal(this.transloco.events$);
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
+  private readonly pageHeading = viewChild<ElementRef<HTMLElement>>('pageHeading');
   private readonly desktopNowLineEl = viewChild<ElementRef<HTMLElement>>('desktopNowLineEl');
   private readonly phoneNowLineEl = viewChild<ElementRef<HTMLElement>>('phoneNowLineEl');
 
@@ -1118,6 +1123,14 @@ export class AdminAgendaPageComponent {
     this.selectedBookingId.set(null);
     this.selectedBookingFallback.set(null);
     this.reload();
+    afterNextRender(
+      () => {
+        queueMicrotask(() => {
+          this.pageHeading()?.nativeElement.focus();
+        });
+      },
+      { injector: this.injector },
+    );
   }
 
   protected readonly blockLabels = computed<AgendaBlockLabels>(() => {

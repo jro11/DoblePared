@@ -1,10 +1,13 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
+  ElementRef,
   inject,
+  Injector,
   input,
   model,
   output,
@@ -35,6 +38,7 @@ import {
   durationChoicesForKind,
   formatMinuteLabel,
   isIsoDate,
+  parsePriceToCents,
 } from './admin-agenda.utils';
 
 export interface NewBookingPreset {
@@ -155,7 +159,7 @@ const DEFAULT_FORM_MODEL: NewBookingFormModel = {
               type="text"
               appInput
               data-testid="new-booking-name"
-              autocomplete="name"
+              autocomplete="off"
               [formField]="bookingForm.customerName"
               [placeholder]="'admin-agenda.newBooking.customerNamePlaceholder' | transloco"
             />
@@ -191,7 +195,11 @@ const DEFAULT_FORM_MODEL: NewBookingFormModel = {
             />
           </app-field>
 
-          <app-field [label]="'admin-agenda.newBooking.dateLabel' | transloco" [required]="true">
+          <app-field
+            [label]="'admin-agenda.newBooking.dateLabel' | transloco"
+            [required]="true"
+            [error]="dateErrorKey() ? (dateErrorKey() | transloco) : ''"
+          >
             <input
               type="date"
               appInput
@@ -235,7 +243,7 @@ const DEFAULT_FORM_MODEL: NewBookingFormModel = {
                 type="tel"
                 appInput
                 data-testid="new-booking-phone"
-                autocomplete="tel"
+                autocomplete="off"
                 [formField]="bookingForm.customerPhone"
                 [placeholder]="'admin-agenda.newBooking.customerPhonePlaceholder' | transloco"
               />
@@ -302,6 +310,8 @@ export class AdminNewBookingDialogComponent {
   private readonly locale = inject(LocaleService);
   private readonly transloco = inject(TranslocoService);
   private readonly toast = inject(ToastService);
+  private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   private readonly i18nEvent = toSignal(this.transloco.events$);
 
   readonly open = model(false);
@@ -409,6 +419,15 @@ export class AdminNewBookingDialogComponent {
     return !this.courtId() ? 'admin-agenda.newBooking.validation.courtRequired' : '';
   });
 
+  protected readonly dateErrorKey = computed(() => {
+    if (!this.submitted()) {
+      return '';
+    }
+    return !isIsoDate(this.formModel().date)
+      ? 'admin-agenda.newBooking.validation.dateRequired'
+      : '';
+  });
+
   protected readonly priceErrorKey = computed(() => {
     if (this.kind() !== 'MANUAL' || !this.submitted()) {
       return '';
@@ -417,7 +436,7 @@ export class AdminNewBookingDialogComponent {
     if (!raw) {
       return '';
     }
-    return this.parsePriceCents(raw) === null
+    return parsePriceToCents(raw) === null
       ? 'admin-agenda.newBooking.validation.priceInvalid'
       : '';
   });
@@ -428,6 +447,7 @@ export class AdminNewBookingDialogComponent {
       if (isOpen && !this.wasOpen) {
         this.wasOpen = true;
         this.resetFromPreset();
+        this.focusInitialField();
       } else if (!isOpen) {
         this.wasOpen = false;
       }
@@ -491,20 +511,28 @@ export class AdminNewBookingDialogComponent {
     const model = this.formModel();
     const selectedCourtId = this.courtId();
 
-    if (!selectedCourtId || !isIsoDate(model.date)) {
-      return;
-    }
     if (currentKind === 'MANUAL' && model.customerName.trim().length === 0) {
+      this.focusField('[data-testid="new-booking-name"]');
       return;
     }
     if (currentKind === 'BLOCK' && model.notes.trim().length === 0) {
+      this.focusField('[data-testid="new-booking-block-reason"]');
+      return;
+    }
+    if (!selectedCourtId) {
+      this.focusField('[data-testid="new-booking-court"] button');
+      return;
+    }
+    if (!isIsoDate(model.date)) {
+      this.focusField('[data-testid="new-booking-date"]');
       return;
     }
 
     let priceCents: number | undefined;
     if (currentKind === 'MANUAL' && model.pricePesos.trim().length > 0) {
-      const parsed = this.parsePriceCents(model.pricePesos.trim());
+      const parsed = parsePriceToCents(model.pricePesos.trim());
       if (parsed === null) {
+        this.focusField('[data-testid="new-booking-price"]');
         return;
       }
       priceCents = parsed;
@@ -585,15 +613,26 @@ export class AdminNewBookingDialogComponent {
     });
   }
 
-  private parsePriceCents(raw: string): number | null {
-    const normalized = raw.replace(/\s+/g, '').replace(',', '.');
-    if (!/^\d+(\.\d{1,2})?$/.test(normalized)) {
-      return null;
-    }
-    const pesos = Number(normalized);
-    if (!Number.isFinite(pesos) || pesos < 0 || pesos > 100_000_000) {
-      return null;
-    }
-    return Math.round(pesos * 100);
+  private focusInitialField(): void {
+    const selector =
+      this.kind() === 'BLOCK'
+        ? '[data-testid="new-booking-block-reason"]'
+        : '[data-testid="new-booking-name"]';
+    afterNextRender(
+      () => {
+        this.focusField(selector);
+        queueMicrotask(() => {
+          if (this.open()) {
+            this.focusField(selector);
+          }
+        });
+      },
+      { injector: this.injector },
+    );
+  }
+
+  private focusField(selector: string): void {
+    const el = this.hostEl.nativeElement.querySelector<HTMLElement>(selector);
+    el?.focus();
   }
 }

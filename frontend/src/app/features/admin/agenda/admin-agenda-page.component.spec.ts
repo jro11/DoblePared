@@ -752,12 +752,19 @@ describe('AdminAgendaPageComponent', () => {
       .componentInstance as AdminAgendaPageComponent;
     pageCmp.reload();
     await settle(fixture);
+    // Flush a fresh cloned agenda response (new object references, as real HTTP produces)
+    const clonedAgenda: Agenda = {
+      ...SAMPLE_AGENDA,
+      bookings: SAMPLE_AGENDA.bookings.map((b) =>
+        b.id === 'b-online-confirmed' ? { ...b, notes: 'Nota anterior en servidor' } : { ...b },
+      ),
+    };
     httpMock
       .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
-      .flush(SAMPLE_AGENDA);
+      .flush(clonedAgenda);
     await settle(fixture);
 
-    // Drawer must remain open and preserve typed note
+    // Drawer must remain open and preserve typed note even when booking object reference changed
     const drawerAfterReload = fixture.nativeElement.querySelector(
       '[data-testid="booking-detail-drawer"]',
     ) as HTMLElement;
@@ -775,5 +782,140 @@ describe('AdminAgendaPageComponent', () => {
     ) as HTMLElement;
     expect(refundNotice).not.toBeNull();
     expect(refundNotice.textContent).toContain('9.600');
+  });
+
+  it('sends price in integer cents for Argentine formatted input, validates missing date, disables autocomplete, and manages dialog focus', async () => {
+    const fixture = await setup();
+
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`).flush(SAMPLE_CLUB);
+    await settle(fixture);
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+      .flush(SAMPLE_AGENDA);
+    await settle(fixture);
+
+    const emptySlot = Array.from<HTMLButtonElement>(
+      fixture.nativeElement.querySelectorAll(
+        '[data-testid="agenda-desktop-grid"] button[data-testid="agenda-empty-slot"]',
+      ),
+    ).find((btn) => (btn.getAttribute('aria-label') ?? '').includes('Cancha 1, 15:00'));
+    emptySlot?.click();
+    await settle(fixture);
+
+    const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    const nameInput = dialog.querySelector('[data-testid="new-booking-name"]') as HTMLInputElement;
+    const phoneInput = dialog.querySelector('[data-testid="new-booking-phone"]') as HTMLInputElement;
+    const dateInput = dialog.querySelector('[data-testid="new-booking-date"]') as HTMLInputElement;
+    const priceInput = dialog.querySelector('[data-testid="new-booking-price"]') as HTMLInputElement;
+    const submitBtn = dialog.querySelector('[data-testid="new-booking-submit"]') as HTMLButtonElement;
+
+    // Point 4a: focus lands on name input when opening Nueva reserva
+    expect(document.activeElement).toBe(nameInput);
+    // Point 10: autocomplete="off" on customer name and phone
+    expect(nameInput.getAttribute('autocomplete')).toBe('off');
+    expect(phoneInput.getAttribute('autocomplete')).toBe('off');
+
+    // Point 3 & 4b: clearing date and submitting shows date field error and focuses first invalid field
+    nameInput.value = 'Martín';
+    nameInput.dispatchEvent(new Event('input'));
+    dateInput.value = '';
+    dateInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    submitBtn.click();
+    await settle(fixture);
+    expect(dialog.textContent).toContain('Elegí una fecha.');
+    expect(document.activeElement).toBe(dateInput);
+
+    // Restore date and enter Argentine formatted price "7.200" -> sends 720000 cents (Point 2 & 11.5)
+    dateInput.value = '2027-01-10';
+    dateInput.dispatchEvent(new Event('input'));
+    priceInput.value = '7.200';
+    priceInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    submitBtn.click();
+    await settle(fixture);
+
+    const createReq = httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}/bookings`);
+    expect(createReq.request.body.priceCents).toBe(720_000);
+    createReq.flush({ ...SAMPLE_AGENDA.bookings[0], id: 'b-priced', priceCents: 720_000 });
+    await settle(fixture);
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+      .flush(SAMPLE_AGENDA);
+    await settle(fixture);
+  });
+
+  it('hides Actions heading and uses Guardar motivo on blocks, blocks empty reason save, hides balance on CANCELLED/EXPIRED, and manages cancel focus', async () => {
+    const fixture = await setup();
+
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`).flush(SAMPLE_CLUB);
+    await settle(fixture);
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+      .flush(SAMPLE_AGENDA);
+    await settle(fixture);
+
+    // Point 7 & 11.2: open a BLOCK in the side drawer
+    const blockBtn = fixture.nativeElement.querySelector(
+      '[data-testid="agenda-desktop-grid"] button[data-kind="BLOCK"]',
+    ) as HTMLButtonElement;
+    blockBtn.click();
+    await settle(fixture);
+
+    const drawer = fixture.nativeElement.querySelector(
+      '[data-testid="booking-detail-drawer"]',
+    ) as HTMLElement;
+    expect(drawer.querySelector('[data-testid="detail-actions-heading"]')).toBeNull();
+    const saveBtn = drawer.querySelector('[data-testid="action-save-notes"]') as HTMLElement;
+    expect(saveBtn.textContent?.trim()).toBe('Guardar motivo');
+
+    // Clearing block reason and clicking Save must NOT send PATCH and must show validation error
+    const notesInput = drawer.querySelector('[data-testid="detail-notes-input"]') as HTMLTextAreaElement;
+    notesInput.value = '   ';
+    notesInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    (saveBtn.querySelector('button') ?? saveBtn).click();
+    await settle(fixture);
+    expect(drawer.textContent).toContain('El bloqueo necesita un motivo.');
+
+    // Point 4c: opening Cancel puts focus inside confirmation; clicking Volver returns focus to Cancel button
+    const openCancelBtn = drawer.querySelector(
+      '[data-testid="action-open-cancel"] button',
+    ) as HTMLButtonElement;
+    openCancelBtn.click();
+    await settle(fixture);
+    const cancelPanel = drawer.querySelector('[data-testid="cancel-confirmation-panel"]') as HTMLElement;
+    expect(cancelPanel.contains(document.activeElement)).toBe(true);
+
+    const backBtn = cancelPanel.querySelector('[data-testid="action-cancel-back"] button') as HTMLButtonElement;
+    backBtn.click();
+    await settle(fixture);
+    const restoredCancelBtn = drawer.querySelector(
+      '[data-testid="action-open-cancel"] button',
+    ) as HTMLButtonElement;
+    expect(document.activeElement).toBe(restoredCancelBtn);
+
+    // Point 4d: confirming cancel moves focus to page heading (not body)
+    restoredCancelBtn.click();
+    await settle(fixture);
+    const confirmCancelBtn = drawer.querySelector(
+      '[data-testid="action-confirm-cancel"] button',
+    ) as HTMLButtonElement;
+    confirmCancelBtn.click();
+    await settle(fixture);
+
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/bookings/b-block/cancel`)
+      .flush({ ...SAMPLE_AGENDA.bookings[2], status: 'CANCELLED', cancelledBy: 'CLUB' });
+    await settle(fixture);
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+      .flush(SAMPLE_AGENDA);
+    await settle(fixture);
+
+    const pageHeading = fixture.nativeElement.querySelector('h1') as HTMLElement;
+    expect(document.activeElement).toBe(pageHeading);
   });
 });
