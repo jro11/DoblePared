@@ -3,6 +3,9 @@ import { AdminCourt } from '../../../api/models/admin-court';
 import { Agenda } from '../../../api/models/agenda';
 import {
   buildAgendaGridModel,
+  buildWhatsAppUrl,
+  clubLocalMinuteToUtcIso,
+  computeBookingActions,
   computeNowIndicator,
   formatHoldRemaining,
   formatMinuteLabel,
@@ -220,5 +223,101 @@ describe('admin-agenda.utils', () => {
     const lateIndicator = computeNowIndicator(afterMidnight, '2027-01-10', CORDOBA_TZ, 540, 1530);
     expect(lateIndicator?.minute).toBe(1485);
     expect(lateIndicator?.timeLabel).toBe('00:45');
+  });
+
+  it('excludes blocks from booking counts on both day summary and court columns', () => {
+    const agenda: Agenda = {
+      date: '2027-01-10',
+      opensMinute: 540,
+      closesMinute: 1440,
+      courts: [COURT_PADEL_90, COURT_FOOTBALL_60],
+      bookings: [
+        makeBooking({ id: 'b1', kind: 'ONLINE', court: COURT_PADEL_90 }),
+        makeBooking({
+          id: 'blk1',
+          kind: 'BLOCK',
+          court: COURT_PADEL_90,
+          startsAt: '2027-01-10T15:00:00Z',
+          endsAt: '2027-01-10T16:30:00Z',
+          customerName: null,
+          notes: 'Red',
+        }),
+        makeBooking({
+          id: 'blk2',
+          kind: 'BLOCK',
+          court: COURT_FOOTBALL_60,
+          startsAt: '2027-01-10T15:00:00Z',
+          endsAt: '2027-01-10T16:00:00Z',
+          customerName: null,
+          notes: 'Césped',
+        }),
+      ],
+    };
+
+    const model = buildAgendaGridModel(agenda, CORDOBA_TZ);
+    expect(model.totalBookings).toBe(1);
+    expect(model.courts[0].bookings).toHaveLength(2);
+    expect((model.courts[0] as { bookingCount?: number }).bookingCount).toBe(1);
+    expect((model.courts[1] as { bookingCount?: number }).bookingCount).toBe(0);
+  });
+
+  it('converts club-local minutes (including post-midnight) to exact UTC ISO instants regardless of browser TZ', () => {
+    // 19:30 Cordoba on 2027-01-10 -> 22:30Z
+    expect(clubLocalMinuteToUtcIso('2027-01-10', 1170, CORDOBA_TZ)).toBe('2027-01-10T22:30:00.000Z');
+    // 01:00 next day (minute 1500 of 2027-01-10) in Cordoba -> 2027-01-11T04:00:00.000Z
+    expect(clubLocalMinuteToUtcIso('2027-01-10', 1500, CORDOBA_TZ)).toBe('2027-01-11T04:00:00.000Z');
+  });
+
+  it('enforces Spec 06 action eligibility: before start, after start, 7-day correction window, blocks, and WhatsApp URL', () => {
+    const booking = makeBooking({
+      startsAt: '2027-01-10T18:00:00Z',
+      endsAt: '2027-01-10T19:30:00Z',
+      status: 'CONFIRMED',
+      priceCents: 3_200_000,
+      depositCents: 960_000,
+      paymentStatus: 'PAID',
+    });
+
+    // Before start: cannot mark completed or no-show, can cancel with full refund
+    const before = computeBookingActions(booking, new Date('2027-01-10T17:59:00Z'));
+    expect(before.canMarkCompleted).toBe(false);
+    expect(before.canMarkNoShow).toBe(false);
+    expect(before.statusLockedBeforeStart).toBe(true);
+    expect(before.canCancel).toBe(true);
+    expect(before.willRefundDeposit).toBe(true);
+    expect(before.balanceCents).toBe(2_240_000);
+
+    // After start: can mark completed or no-show
+    const afterStart = computeBookingActions(booking, new Date('2027-01-10T18:00:00Z'));
+    expect(afterStart.canMarkCompleted).toBe(true);
+    expect(afterStart.canMarkNoShow).toBe(true);
+
+    // Completed within 7 days of end: can correct to NO_SHOW only
+    const completed = { ...booking, status: 'COMPLETED' as const };
+    const within7d = computeBookingActions(completed, new Date('2027-01-17T19:30:00Z'));
+    expect(within7d.canMarkNoShow).toBe(true);
+    expect(within7d.canMarkCompleted).toBe(false);
+    expect(within7d.canCancel).toBe(false);
+
+    // Completed past 7 days of end: correction window closed
+    const past7d = computeBookingActions(completed, new Date('2027-01-17T19:30:01Z'));
+    expect(past7d.canMarkNoShow).toBe(false);
+    expect(past7d.correctionWindowClosed).toBe(true);
+
+    // Block: no completed/no-show, no balance, requires non-empty notes, can cancel without refund
+    const block = makeBooking({ kind: 'BLOCK', status: 'CONFIRMED', priceCents: 0, depositCents: 0 });
+    const blockActions = computeBookingActions(block, new Date('2027-01-10T19:00:00Z'));
+    expect(blockActions.isBlock).toBe(true);
+    expect(blockActions.canMarkCompleted).toBe(false);
+    expect(blockActions.canMarkNoShow).toBe(false);
+    expect(blockActions.canRecordBalance).toBe(false);
+    expect(blockActions.requiresNonEmptyNotes).toBe(true);
+    expect(blockActions.canCancel).toBe(true);
+    expect(blockActions.willRefundDeposit).toBe(false);
+
+    expect(buildWhatsAppUrl('+54 351 555-0101', 'Hola Ana')).toBe(
+      'https://wa.me/543515550101?text=Hola%20Ana',
+    );
+    expect(buildWhatsAppUrl('---', 'Hola')).toBeNull();
   });
 });

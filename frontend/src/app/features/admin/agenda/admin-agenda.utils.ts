@@ -8,6 +8,7 @@ export type AgendaBlockKind = 'ONLINE' | 'MANUAL' | 'RECURRING' | 'BLOCK';
 
 export const AGENDA_ROW_MINUTES = 30;
 const MINUTES_PER_DAY = 1440;
+const CORRECTION_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export interface AgendaRowTick {
@@ -38,6 +39,8 @@ export interface AgendaEmptyCell {
   readonly id: string;
   readonly courtId: string;
   readonly courtName: string;
+  readonly courtActive: boolean;
+  readonly courtSlotMinutes: 60 | 90 | 120;
   readonly minute: number;
   readonly endMinute: number;
   readonly rowStart: number;
@@ -48,6 +51,9 @@ export interface AgendaEmptyCell {
 export interface AgendaCourtColumn {
   readonly court: AdminCourt;
   readonly bookings: readonly AgendaPlacedBooking[];
+  /** Number of actual bookings on this court (excludes maintenance blocks). */
+  readonly bookingCount: number;
+  readonly blockCount: number;
   readonly emptyCells: readonly AgendaEmptyCell[];
 }
 
@@ -61,7 +67,11 @@ export interface AgendaGridModel {
   readonly rowCount: number;
   readonly rows: readonly AgendaRowTick[];
   readonly courts: readonly AgendaCourtColumn[];
+  /** Number of actual bookings on this day (excludes maintenance blocks). */
   readonly totalBookings: number;
+  readonly totalBlocks: number;
+  /** Total occupied items on the grid (bookings + blocks). */
+  readonly totalItems: number;
   readonly upcomingBookings: readonly AgendaPlacedBooking[];
 }
 
@@ -70,6 +80,20 @@ export interface AgendaNowIndicator {
   readonly timeLabel: string;
   readonly rowIndex: number;
   readonly offsetPercentInRow: number;
+}
+
+export interface BookingActionEligibility {
+  readonly isBlock: boolean;
+  readonly canMarkCompleted: boolean;
+  readonly canMarkNoShow: boolean;
+  readonly statusLockedBeforeStart: boolean;
+  readonly correctionWindowClosed: boolean;
+  readonly balanceCents: number;
+  readonly canRecordBalance: boolean;
+  readonly canEditNotes: boolean;
+  readonly requiresNonEmptyNotes: boolean;
+  readonly canCancel: boolean;
+  readonly willRefundDeposit: boolean;
 }
 
 function parseIsoParts(isoDate: string): [number, number, number] | null {
@@ -120,19 +144,30 @@ export function addDaysIso(isoDate: string, days: number): string {
   return `${y}-${m}-${d}`;
 }
 
+const CLUB_PART_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+function getClubPartFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = CLUB_PART_FORMATTERS.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+    CLUB_PART_FORMATTERS.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
 function extractClubDateTimeParts(
   instant: Date,
   timeZone: string,
-): { isoDate: string; hour: number; minute: number } {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(instant);
+): { isoDate: string; year: number; month: number; day: number; hour: number; minute: number } {
+  const parts = getClubPartFormatter(timeZone).formatToParts(instant);
 
   let year = '1970';
   let month = '01';
@@ -164,6 +199,9 @@ function extractClubDateTimeParts(
 
   return {
     isoDate: `${year}-${month}-${day}`,
+    year: Number(year),
+    month: Number(month),
+    day: Number(day),
     hour,
     minute,
   };
@@ -174,6 +212,50 @@ function extractClubDateTimeParts(
  */
 export function todayInClubTimeZone(timeZone: string, now: Date): string {
   return extractClubDateTimeParts(now, timeZone).isoDate;
+}
+
+/**
+ * Converts a club-local date (`YYYY-MM-DD`) + minutes from local midnight (supports >= 1440 for
+ * post-midnight times) to an exact UTC ISO-8601 instant, completely independent of browser timezone.
+ */
+export function clubLocalMinuteToUtcIso(
+  agendaDate: string,
+  minuteOfDay: number,
+  timeZone: string,
+): string {
+  const dayOffset = Math.floor(minuteOfDay / MINUTES_PER_DAY);
+  const normalizedMinutes = ((minuteOfDay % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+  const targetDate = dayOffset === 0 ? agendaDate : addDaysIso(agendaDate, dayOffset);
+  const parsed = parseIsoParts(targetDate);
+  if (!parsed) {
+    return new Date().toISOString();
+  }
+
+  const [year, month, day] = parsed;
+  const hour = Math.floor(normalizedMinutes / 60);
+  const minute = normalizedMinutes % 60;
+  const targetAsUtcMs = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+
+  let guessMs = targetAsUtcMs;
+  for (let pass = 0; pass < 2; pass++) {
+    const actual = extractClubDateTimeParts(new Date(guessMs), timeZone);
+    const actualAsUtcMs = Date.UTC(
+      actual.year,
+      actual.month - 1,
+      actual.day,
+      actual.hour,
+      actual.minute,
+      0,
+      0,
+    );
+    const diff = targetAsUtcMs - actualAsUtcMs;
+    if (diff === 0) {
+      break;
+    }
+    guessMs += diff;
+  }
+
+  return new Date(guessMs).toISOString();
 }
 
 /**
@@ -273,6 +355,99 @@ export function formatHoldRemaining(
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+/**
+ * Computes which backend actions are valid for a booking at `now`, following Spec 06 rules:
+ * - Blocks have no COMPLETED/NO_SHOW transitions and must keep non-empty notes.
+ * - CONFIRMED -> COMPLETED/NO_SHOW only once now >= startsAt.
+ * - COMPLETED <-> NO_SHOW correction allowed until endsAt + 7 days; never back to CONFIRMED.
+ * - Cancel allowed for CONFIRMED and PENDING_PAYMENT; paid online deposits refund in full.
+ */
+export function computeBookingActions(booking: AdminBooking, now: Date): BookingActionEligibility {
+  const isBlock = booking.kind === 'BLOCK';
+  const nowMs = now.getTime();
+  const startsMs = Date.parse(booking.startsAt);
+  const endsMs = Date.parse(booking.endsAt);
+
+  const hasStarted = !Number.isNaN(startsMs) && nowMs >= startsMs;
+  const withinCorrectionWindow = !Number.isNaN(endsMs) && nowMs <= endsMs + CORRECTION_WINDOW_MS;
+
+  let canMarkCompleted = false;
+  let canMarkNoShow = false;
+  let statusLockedBeforeStart = false;
+  let correctionWindowClosed = false;
+
+  if (!isBlock) {
+    if (booking.status === 'CONFIRMED') {
+      if (hasStarted) {
+        canMarkCompleted = true;
+        canMarkNoShow = true;
+      } else {
+        statusLockedBeforeStart = true;
+      }
+    } else if (booking.status === 'COMPLETED') {
+      if (withinCorrectionWindow) {
+        canMarkNoShow = true;
+      } else {
+        correctionWindowClosed = true;
+      }
+    } else if (booking.status === 'NO_SHOW') {
+      if (withinCorrectionWindow) {
+        canMarkCompleted = true;
+      } else {
+        correctionWindowClosed = true;
+      }
+    }
+  }
+
+  const balanceCents = Math.max(0, booking.priceCents - booking.depositCents);
+  const canRecordBalance =
+    !isBlock &&
+    balanceCents > 0 &&
+    (booking.status === 'CONFIRMED' ||
+      booking.status === 'COMPLETED' ||
+      booking.status === 'NO_SHOW');
+
+  const canEditNotes = booking.status !== 'CANCELLED' && booking.status !== 'EXPIRED';
+  const canCancel = booking.status === 'CONFIRMED' || booking.status === 'PENDING_PAYMENT';
+  const willRefundDeposit =
+    !isBlock && booking.depositCents > 0 && booking.paymentStatus === 'PAID';
+
+  return {
+    isBlock,
+    canMarkCompleted,
+    canMarkNoShow,
+    statusLockedBeforeStart,
+    correctionWindowClosed,
+    balanceCents,
+    canRecordBalance,
+    canEditNotes,
+    requiresNonEmptyNotes: isBlock,
+    canCancel,
+    willRefundDeposit,
+  };
+}
+
+export function buildWhatsAppUrl(
+  phone: string | null | undefined,
+  message: string,
+): string | null {
+  if (!phone) {
+    return null;
+  }
+  const digits = phone.replace(/\D+/g, '');
+  if (digits.length < 6) {
+    return null;
+  }
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
+
+export function durationChoicesForKind(kind: 'MANUAL' | 'BLOCK'): readonly number[] {
+  if (kind === 'MANUAL') {
+    return [30, 60, 90, 120, 150, 180, 240, 300, 360];
+  }
+  return [30, 60, 90, 120, 180, 240, 360, 480, 720, 1440];
+}
+
 function floorToRow(minute: number): number {
   return Math.floor(minute / AGENDA_ROW_MINUTES) * AGENDA_ROW_MINUTES;
 }
@@ -303,7 +478,6 @@ export function buildAgendaGridModel(agenda: Agenda, timeZone: string): AgendaGr
     .slice()
     .sort((a, b) => a.displayOrder - b.displayOrder || a.name.localeCompare(b.name));
 
-  // Include any court referenced by a booking even if omitted from agenda.courts
   const knownCourtIds = new Set(visibleCourts.map((c) => c.id));
   for (const booking of agenda.bookings) {
     if (!knownCourtIds.has(booking.court.id)) {
@@ -316,7 +490,6 @@ export function buildAgendaGridModel(agenda: Agenda, timeZone: string): AgendaGr
     }
   }
 
-  // Precompute minute bounds for every booking once (O(B))
   interface BookingSpan {
     readonly booking: AdminBooking;
     readonly startMinute: number;
@@ -382,6 +555,9 @@ export function buildAgendaGridModel(agenda: Agenda, timeZone: string): AgendaGr
   visibleCourts.forEach((court, idx) => courtOrder.set(court.id, idx));
 
   const allPlaced: AgendaPlacedBooking[] = [];
+  let totalBookings = 0;
+  let totalBlocks = 0;
+
   const courtColumns: AgendaCourtColumn[] = visibleCourts.map((court) => {
     const rawList = (bookingsByCourtId.get(court.id) ?? []).slice().sort((a, b) => {
       const spanA = spansByBookingId.get(a.id);
@@ -394,6 +570,8 @@ export function buildAgendaGridModel(agenda: Agenda, timeZone: string): AgendaGr
 
     const occupied = new Uint8Array(rowCount);
     const placed: AgendaPlacedBooking[] = [];
+    let courtBookingCount = 0;
+    let courtBlockCount = 0;
 
     for (const booking of rawList) {
       const span = spansByBookingId.get(booking.id);
@@ -415,6 +593,14 @@ export function buildAgendaGridModel(agenda: Agenda, timeZone: string): AgendaGr
       }
 
       const kind = resolveBlockKind(booking);
+      if (kind === 'BLOCK') {
+        courtBlockCount++;
+        totalBlocks++;
+      } else {
+        courtBookingCount++;
+        totalBookings++;
+      }
+
       const startTimeLabel = formatMinuteLabel(span.startMinute);
       const endTimeLabel = formatMinuteLabel(span.endMinute);
       const rowSpan = endIdxExclusive - startIdx;
@@ -458,6 +644,8 @@ export function buildAgendaGridModel(agenda: Agenda, timeZone: string): AgendaGr
           id: `${court.id}-${row.minute}`,
           courtId: court.id,
           courtName: court.name,
+          courtActive: court.active,
+          courtSlotMinutes: court.slotMinutes,
           minute: row.minute,
           endMinute: row.minute + AGENDA_ROW_MINUTES,
           rowStart: r + 1,
@@ -470,6 +658,8 @@ export function buildAgendaGridModel(agenda: Agenda, timeZone: string): AgendaGr
     return {
       court,
       bookings: placed,
+      bookingCount: courtBookingCount,
+      blockCount: courtBlockCount,
       emptyCells,
     };
   });
@@ -492,7 +682,9 @@ export function buildAgendaGridModel(agenda: Agenda, timeZone: string): AgendaGr
     rowCount,
     rows,
     courts: courtColumns,
-    totalBookings: allPlaced.length,
+    totalBookings,
+    totalBlocks,
+    totalItems: allPlaced.length,
     upcomingBookings,
   };
 }

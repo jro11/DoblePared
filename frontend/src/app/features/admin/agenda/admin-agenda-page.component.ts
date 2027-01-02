@@ -10,13 +10,15 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
-import { TranslocoPipe } from '@jsverse/transloco';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { combineLatest } from 'rxjs';
 import { Api } from '../../../api/api';
 import { adminGetAgenda } from '../../../api/fn/admin-bookings/admin-get-agenda';
 import { adminGetClub } from '../../../api/fn/admin-club/admin-get-club';
+import { AdminBooking } from '../../../api/models/admin-booking';
+import { AdminCourt } from '../../../api/models/admin-court';
 import { Agenda } from '../../../api/models/agenda';
 import { ClubDetail } from '../../../api/models/club-detail';
 import { isApiError } from '../../../core/http/api-error';
@@ -40,7 +42,12 @@ import {
   isIsoDate,
   todayInClubTimeZone,
 } from './admin-agenda.utils';
-import { AdminAgendaBlockComponent } from './admin-agenda-block.component';
+import { AdminAgendaBlockComponent, AgendaBlockLabels } from './admin-agenda-block.component';
+import { AdminBookingDetailDrawerComponent } from './admin-booking-detail-drawer.component';
+import {
+  AdminNewBookingDialogComponent,
+  NewBookingPreset,
+} from './admin-new-booking-dialog.component';
 
 type AgendaLoadState = 'loading' | 'success' | 'error';
 type PhoneViewMode = 'court' | 'upcoming';
@@ -57,6 +64,8 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
     EmptyStateComponent,
     ErrorStateComponent,
     AdminAgendaBlockComponent,
+    AdminNewBookingDialogComponent,
+    AdminBookingDetailDrawerComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -137,6 +146,18 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                 (change)="onDatePickerChange($event)"
               />
             </label>
+
+            @if (activeCourts().length > 0) {
+              <app-button
+                variant="primary"
+                size="sm"
+                data-testid="agenda-new-booking-btn"
+                (click)="openNewBookingFromToolbar()"
+              >
+                <span aria-hidden="true">+</span>
+                <span>{{ 'admin-agenda.newBookingAction' | transloco }}</span>
+              </app-button>
+            }
           </div>
         </div>
 
@@ -197,7 +218,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
         </div>
 
         <div class="sr-only" aria-live="polite" aria-atomic="true">
-          @if (announcedDate(); as announced) {
+          @if (announcedDate()) {
             {{ 'admin-agenda.dayChangedAnnouncement' | transloco: { date: formattedDateHeading() } }}
           }
         </div>
@@ -240,7 +261,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                 [title]="'admin-agenda.empty.noCourtsTitle' | transloco"
                 [description]="'admin-agenda.empty.noCourtsDescription' | transloco"
               />
-            } @else if (model.isClosedDay && model.totalBookings === 0) {
+            } @else if (model.isClosedDay && model.totalItems === 0) {
               <app-empty-state
                 [showPlan]="false"
                 data-testid="agenda-closed-empty"
@@ -254,7 +275,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                 }
               </app-empty-state>
             } @else {
-              @if (model.isClosedDay && model.totalBookings > 0) {
+              @if (model.isClosedDay && model.totalItems > 0) {
                 <div
                   role="status"
                   data-testid="agenda-closed-banner"
@@ -262,7 +283,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                 >
                   {{ 'admin-agenda.closedBanner' | transloco }}
                 </div>
-              } @else if (model.totalBookings === 0) {
+              } @else if (model.totalItems === 0) {
                 <div
                   role="status"
                   data-testid="agenda-empty-day"
@@ -313,7 +334,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                     [attr.aria-label]="'admin-agenda.phone.courtTabsLabel' | transloco"
                     class="flex gap-1.5 overflow-x-auto border-b-[3px] border-ink bg-surface px-2 pt-2"
                   >
-                    @for (col of model.courts; track col.court.id; let idx = $index) {
+                    @for (col of model.courts; track col.court.id) {
                       <button
                         type="button"
                         role="tab"
@@ -337,7 +358,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                           [class.bg-taken]="activePhoneCourt()?.court?.id !== col.court.id"
                           [class.text-muted]="activePhoneCourt()?.court?.id !== col.court.id"
                         >
-                          {{ col.bookings.length }}
+                          {{ col.bookingCount }}
                         </span>
                       </button>
                     }
@@ -378,12 +399,12 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
 
                       <div
                         class="relative grid min-w-0 max-w-full overflow-x-auto"
-                        style="grid-template-columns: 3.5rem minmax(0, 1fr);"
+                        style="grid-template-columns: 6.75rem minmax(0, 1fr);"
                         [style.grid-template-rows]="gridRowsTemplate(model.rowCount)"
                       >
                         @for (row of model.rows; track row.minute; let rIdx = $index) {
                           <div
-                            class="flex flex-col items-end justify-start border-r border-line px-1.5 pt-1 text-right tabular-nums"
+                            class="flex flex-col items-start justify-start border-r border-line pl-2 pr-1 pt-1 text-left tabular-nums"
                             [class.border-t]="rIdx > 0"
                             [class.border-t-line]="rIdx > 0 && !row.isHour"
                             [class.border-t-control]="rIdx > 0 && row.isHour"
@@ -393,6 +414,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                             [style.grid-row]="rIdx + 1"
                           >
                             <span
+                              data-testid="agenda-hour-label"
                               class="text-small leading-none"
                               [class.font-extrabold]="row.isHour"
                               [class.text-ink]="row.isHour"
@@ -409,34 +431,32 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                         }
 
                         @for (cell of phoneCol.emptyCells; track cell.id) {
-                          <button
-                            type="button"
-                            data-testid="agenda-empty-slot"
-                            [attr.aria-label]="
-                              (cell.isOutsideHours
-                                ? 'admin-agenda.grid.emptySlotOutsideAria'
-                                : 'admin-agenda.grid.emptySlotAria')
-                                | transloco: { court: cell.courtName, time: cell.timeLabel }
-                            "
-                            (click)="onEmptySlotSelected(cell)"
-                            class="min-h-[2.75rem] w-full border-0 text-left transition-colors duration-[var(--motion-fast)] hover:bg-court-tint"
-                            [class.border-t]="cell.rowStart > 1"
-                            [class.border-t-line]="cell.rowStart > 1 && cell.minute % 60 !== 0"
-                            [class.border-t-control]="cell.rowStart > 1 && cell.minute % 60 === 0"
-                            [class.bg-taken]="cell.isOutsideHours"
-                            [class.bg-surface]="!cell.isOutsideHours"
-                            [style.grid-column]="2"
-                            [style.grid-row]="cell.rowStart"
-                          >
-                            <span class="sr-only">
-                              {{
-                                (cell.isOutsideHours
-                                  ? 'admin-agenda.grid.emptySlotOutsideAria'
-                                  : 'admin-agenda.grid.emptySlotAria')
-                                  | transloco: { court: cell.courtName, time: cell.timeLabel }
-                              }}
-                            </span>
-                          </button>
+                          @if (cell.courtActive) {
+                            <button
+                              type="button"
+                              data-testid="agenda-empty-slot"
+                              [attr.aria-label]="emptyCellLabel(cell)"
+                              (click)="onEmptySlotSelected(cell)"
+                              class="min-h-[2.75rem] w-full border-0 text-left transition-colors duration-[var(--motion-fast)] hover:bg-court-tint"
+                              [class.border-t]="cell.rowStart > 1"
+                              [class.border-t-line]="cell.rowStart > 1 && cell.minute % 60 !== 0"
+                              [class.border-t-control]="cell.rowStart > 1 && cell.minute % 60 === 0"
+                              [class.bg-taken]="cell.isOutsideHours"
+                              [class.bg-surface]="!cell.isOutsideHours"
+                              [style.grid-column]="2"
+                              [style.grid-row]="cell.rowStart"
+                            ></button>
+                          } @else {
+                            <div
+                              data-testid="agenda-inactive-slot"
+                              class="min-h-[2.75rem] w-full bg-taken/70"
+                              [class.border-t]="cell.rowStart > 1"
+                              [class.border-t-line]="cell.rowStart > 1 && cell.minute % 60 !== 0"
+                              [class.border-t-control]="cell.rowStart > 1 && cell.minute % 60 === 0"
+                              [style.grid-column]="2"
+                              [style.grid-row]="cell.rowStart"
+                            ></div>
+                          }
                         }
 
                         @for (booking of phoneCol.bookings; track booking.booking.id) {
@@ -447,27 +467,39 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                           >
                             <app-admin-agenda-block
                               [item]="booking"
+                              [labels]="blockLabels()"
                               mode="grid"
                               (selected)="onBookingSelected($event)"
                             />
                           </div>
                         }
 
+                        <!-- Phone "now" indicator: pill right-aligned in col 1 (never covers left hour labels), bar across col 2 -->
                         @if (nowIndicator(); as now) {
                           <div
+                            #phoneNowLineEl
+                            data-testid="agenda-phone-now-line"
                             aria-hidden="true"
-                            class="pointer-events-none relative z-20 col-span-full self-start"
+                            class="pointer-events-none relative z-30 flex -translate-y-1/2 items-center justify-end pr-1 self-start"
+                            [style.grid-column]="1"
                             [style.grid-row]="now.rowIndex"
                             [style.top.%]="now.offsetPercentInRow"
                           >
-                            <div class="flex items-center">
-                              <span
-                                class="rounded-[var(--radius-ui)] border-2 border-ink bg-ball px-1 py-0.5 text-small font-extrabold leading-none text-ink tabular-nums"
-                              >
-                                {{ now.timeLabel }}
-                              </span>
-                              <div class="h-1.5 flex-1 border-y border-ink bg-ball"></div>
-                            </div>
+                            <span
+                              data-testid="agenda-phone-now-pill"
+                              class="rounded-[var(--radius-ui)] border-2 border-ink bg-ball px-1 py-0.5 text-small font-extrabold leading-none text-ink tabular-nums"
+                            >
+                              {{ now.timeLabel }}
+                            </span>
+                          </div>
+                          <div
+                            aria-hidden="true"
+                            class="pointer-events-none relative z-20 -translate-y-1/2 self-start"
+                            [style.grid-column]="2"
+                            [style.grid-row]="now.rowIndex"
+                            [style.top.%]="now.offsetPercentInRow"
+                          >
+                            <div class="h-1.5 w-full border-y border-ink bg-ball"></div>
                           </div>
                         }
                       </div>
@@ -498,6 +530,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                               <li>
                                 <app-admin-agenda-block
                                   [item]="item"
+                                  [labels]="blockLabels()"
                                   mode="list"
                                   (selected)="onBookingSelected($event)"
                                 />
@@ -517,6 +550,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                               <li>
                                 <app-admin-agenda-block
                                   [item]="item"
+                                  [labels]="blockLabels()"
                                   mode="list"
                                   (selected)="onBookingSelected($event)"
                                 />
@@ -543,7 +577,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                 >
                   <!-- Sticky corner cell -->
                   <div
-                    class="sticky top-0 left-0 z-30 flex items-end justify-end border-r border-b-[3px] border-r-line border-b-ink bg-surface px-2.5 py-2.5"
+                    class="sticky top-0 left-0 z-30 flex items-end justify-start border-r border-b-[3px] border-r-line border-b-ink bg-surface px-2.5 py-2.5"
                     style="grid-column: 1; grid-row: 1;"
                   >
                     <span class="text-small font-bold text-muted uppercase">
@@ -586,10 +620,10 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                     </div>
                   }
 
-                  <!-- Sticky time axis -->
+                  <!-- Sticky time axis (left-aligned hour labels so right-aligned now-pill never overlaps) -->
                   @for (row of model.rows; track row.minute; let rIdx = $index) {
                     <div
-                      class="sticky left-0 z-20 flex flex-col items-end justify-start border-r border-r-line px-2.5 pt-1 text-right tabular-nums"
+                      class="sticky left-0 z-20 flex flex-col items-start justify-start border-r border-r-line pl-2.5 pr-1 pt-1 text-left tabular-nums"
                       [class.border-t]="rIdx > 0"
                       [class.border-t-line]="rIdx > 0 && !row.isHour"
                       [class.border-t-control]="rIdx > 0 && row.isHour"
@@ -599,6 +633,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                       [style.grid-row]="rIdx + 2"
                     >
                       <span
+                        data-testid="agenda-hour-label"
                         class="text-small leading-none"
                         [class.font-extrabold]="row.isHour"
                         [class.text-ink]="row.isHour"
@@ -617,36 +652,36 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                   <!-- Empty slots and booking blocks for each court -->
                   @for (col of model.courts; track col.court.id; let cIdx = $index) {
                     @for (cell of col.emptyCells; track cell.id) {
-                      <button
-                        type="button"
-                        data-testid="agenda-empty-slot"
-                        [attr.aria-label]="
-                          (cell.isOutsideHours
-                            ? 'admin-agenda.grid.emptySlotOutsideAria'
-                            : 'admin-agenda.grid.emptySlotAria')
-                            | transloco: { court: cell.courtName, time: cell.timeLabel }
-                        "
-                        (click)="onEmptySlotSelected(cell)"
-                        class="group min-h-[2.75rem] w-full border-0 text-left transition-colors duration-[var(--motion-fast)] hover:bg-court-tint focus-visible:z-10"
-                        [class.border-l]="cIdx > 0"
-                        [class.border-l-line]="cIdx > 0"
-                        [class.border-t]="cell.rowStart > 1"
-                        [class.border-t-line]="cell.rowStart > 1 && cell.minute % 60 !== 0"
-                        [class.border-t-control]="cell.rowStart > 1 && cell.minute % 60 === 0"
-                        [class.bg-taken]="cell.isOutsideHours"
-                        [class.bg-surface]="!cell.isOutsideHours"
-                        [style.grid-column]="cIdx + 2"
-                        [style.grid-row]="cell.rowStart + 1"
-                      >
-                        <span class="sr-only">
-                          {{
-                            (cell.isOutsideHours
-                              ? 'admin-agenda.grid.emptySlotOutsideAria'
-                              : 'admin-agenda.grid.emptySlotAria')
-                              | transloco: { court: cell.courtName, time: cell.timeLabel }
-                          }}
-                        </span>
-                      </button>
+                      @if (cell.courtActive) {
+                        <button
+                          type="button"
+                          data-testid="agenda-empty-slot"
+                          [attr.aria-label]="emptyCellLabel(cell)"
+                          (click)="onEmptySlotSelected(cell)"
+                          class="group min-h-[2.75rem] w-full border-0 text-left transition-colors duration-[var(--motion-fast)] hover:bg-court-tint focus-visible:z-10"
+                          [class.border-l]="cIdx > 0"
+                          [class.border-l-line]="cIdx > 0"
+                          [class.border-t]="cell.rowStart > 1"
+                          [class.border-t-line]="cell.rowStart > 1 && cell.minute % 60 !== 0"
+                          [class.border-t-control]="cell.rowStart > 1 && cell.minute % 60 === 0"
+                          [class.bg-taken]="cell.isOutsideHours"
+                          [class.bg-surface]="!cell.isOutsideHours"
+                          [style.grid-column]="cIdx + 2"
+                          [style.grid-row]="cell.rowStart + 1"
+                        ></button>
+                      } @else {
+                        <div
+                          data-testid="agenda-inactive-slot"
+                          class="min-h-[2.75rem] w-full bg-taken/70"
+                          [class.border-l]="cIdx > 0"
+                          [class.border-l-line]="cIdx > 0"
+                          [class.border-t]="cell.rowStart > 1"
+                          [class.border-t-line]="cell.rowStart > 1 && cell.minute % 60 !== 0"
+                          [class.border-t-control]="cell.rowStart > 1 && cell.minute % 60 === 0"
+                          [style.grid-column]="cIdx + 2"
+                          [style.grid-row]="cell.rowStart + 1"
+                        ></div>
+                      }
                     }
 
                     @for (booking of col.bookings; track booking.booking.id) {
@@ -659,6 +694,7 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                       >
                         <app-admin-agenda-block
                           [item]="booking"
+                          [labels]="blockLabels()"
                           mode="grid"
                           (selected)="onBookingSelected($event)"
                         />
@@ -666,27 +702,35 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
                     }
                   }
 
-                  <!-- "Now" line in ball with ink edge -->
+                  <!-- Desktop "Now" line: right-aligned pill in col 1 (never covers left hour labels) + ball/ink bar across courts -->
                   @if (nowIndicator(); as now) {
                     <div
-                      #nowLineEl
+                      #desktopNowLineEl
                       data-testid="agenda-now-line"
                       role="status"
                       [attr.aria-label]="
                         'admin-agenda.grid.nowLine' | transloco: { time: now.timeLabel }
                       "
-                      class="pointer-events-none relative z-20 col-span-full self-start"
+                      class="pointer-events-none sticky left-0 z-30 flex -translate-y-1/2 items-center justify-end pr-1 self-start"
+                      [style.grid-column]="1"
                       [style.grid-row]="now.rowIndex + 1"
                       [style.top.%]="now.offsetPercentInRow"
                     >
-                      <div class="flex items-center">
-                        <span
-                          class="sticky left-0 z-30 ml-1 rounded-[var(--radius-ui)] border-2 border-ink bg-ball px-1.5 py-0.5 text-small font-extrabold leading-none text-ink tabular-nums"
-                        >
-                          {{ now.timeLabel }}
-                        </span>
-                        <div class="h-1.5 flex-1 border-y border-ink bg-ball"></div>
-                      </div>
+                      <span
+                        data-testid="agenda-now-pill"
+                        class="rounded-[var(--radius-ui)] border-2 border-ink bg-ball px-1 py-0.5 text-small font-extrabold leading-none text-ink tabular-nums"
+                      >
+                        {{ now.timeLabel }}
+                      </span>
+                    </div>
+                    <div
+                      aria-hidden="true"
+                      class="pointer-events-none relative z-20 -translate-y-1/2 self-start"
+                      style="grid-column: 2 / -1;"
+                      [style.grid-row]="now.rowIndex + 1"
+                      [style.top.%]="now.offsetPercentInRow"
+                    >
+                      <div class="h-1.5 w-full border-y border-ink bg-ball"></div>
                     </div>
                   }
                 </div>
@@ -695,6 +739,29 @@ const FALLBACK_TIMEZONE = 'America/Argentina/Cordoba';
           }
         }
       }
+
+      <!-- New Booking / Block modal (outside @switch so background agenda reloads never close it) -->
+      <app-admin-new-booking-dialog
+        [(open)]="newBookingOpen"
+        [clubId]="clubId()"
+        [timeZone]="clubTimeZone()"
+        [activeCourts]="activeCourts()"
+        [preset]="newBookingPreset()"
+        (created)="onBookingCreated()"
+        (slotClash)="reload()"
+      />
+
+      <!-- Booking detail side panel (outside @switch so T-206 agenda reloads never close it) -->
+      <app-admin-booking-detail-drawer
+        [(open)]="detailDrawerOpen"
+        [clubId]="clubId()"
+        [clubName]="club()?.name ?? ''"
+        [timeZone]="clubTimeZone()"
+        [booking]="selectedBooking()"
+        [courtActive]="selectedBookingCourtActive()"
+        (updated)="onBookingMutated($event)"
+        (cancelled)="onBookingCancelled()"
+      />
     </div>
   `,
 })
@@ -704,13 +771,16 @@ export class AdminAgendaPageComponent {
   private readonly router = inject(Router);
   private readonly clock = inject(AGENDA_CLOCK);
   private readonly locale = inject(LocaleService);
+  private readonly transloco = inject(TranslocoService);
+  private readonly i18nEvent = toSignal(this.transloco.events$);
   private readonly document = inject(DOCUMENT);
   private readonly destroyRef = inject(DestroyRef);
 
-  private readonly nowLineEl = viewChild<ElementRef<HTMLElement>>('nowLineEl');
+  private readonly desktopNowLineEl = viewChild<ElementRef<HTMLElement>>('desktopNowLineEl');
+  private readonly phoneNowLineEl = viewChild<ElementRef<HTMLElement>>('phoneNowLineEl');
 
-  private readonly clubId = signal<string>('');
-  private readonly club = signal<ClubDetail | null>(null);
+  protected readonly clubId = signal<string>('');
+  protected readonly club = signal<ClubDetail | null>(null);
   private readonly agenda = signal<Agenda | null>(null);
   private readonly loadState = signal<AgendaLoadState>('loading');
   protected readonly errorMessageKey = signal<string>('admin-agenda.errorDescription');
@@ -718,9 +788,14 @@ export class AdminAgendaPageComponent {
   protected readonly selectedDate = signal<string>('');
   protected readonly phoneViewMode = signal<PhoneViewMode>('court');
   protected readonly selectedPhoneCourtId = signal<string>('');
-  protected readonly lastSelectedSlot = signal<AgendaEmptyCell | null>(null);
-  protected readonly lastSelectedBooking = signal<AgendaPlacedBooking | null>(null);
   protected readonly announcedDate = signal<string>('');
+
+  protected readonly newBookingOpen = signal(false);
+  protected readonly newBookingPreset = signal<NewBookingPreset | null>(null);
+
+  protected readonly detailDrawerOpen = signal(false);
+  private readonly selectedBookingId = signal<string | null>(null);
+  private readonly selectedBookingFallback = signal<AdminBooking | null>(null);
 
   private requestSeq = 0;
   private hasScrolledToNowForDate = '';
@@ -750,6 +825,40 @@ export class AdminAgendaPageComponent {
       return null;
     }
     return buildAgendaGridModel(current, this.clubTimeZone());
+  });
+
+  protected readonly activeCourts = computed<readonly AdminCourt[]>(() => {
+    const model = this.gridModel();
+    if (model) {
+      return model.courts.map((c) => c.court).filter((c) => c.active);
+    }
+    const clubDetail = this.club();
+    if (!clubDetail) {
+      return [];
+    }
+    return clubDetail.courts.map((court, idx) => ({
+      ...court,
+      active: true,
+      displayOrder: idx,
+    }));
+  });
+
+  protected readonly selectedBooking = computed<AdminBooking | null>(() => {
+    const id = this.selectedBookingId();
+    if (!id) {
+      return null;
+    }
+    const fresh = this.agenda()?.bookings.find((b) => b.id === id);
+    return fresh ?? this.selectedBookingFallback();
+  });
+
+  protected readonly selectedBookingCourtActive = computed<boolean>(() => {
+    const current = this.selectedBooking();
+    if (!current) {
+      return true;
+    }
+    const court = this.agenda()?.courts.find((c) => c.id === current.court.id);
+    return court ? court.active : true;
   });
 
   protected readonly nowIndicator = computed(() => {
@@ -834,7 +943,7 @@ export class AdminAgendaPageComponent {
         if (this.club() && validQueryDate && validQueryDate !== this.selectedDate()) {
           this.selectedDate.set(validQueryDate);
           this.announceDay(validQueryDate);
-          void this.loadAgenda(nextClubId, validQueryDate);
+          void this.loadAgenda(nextClubId, validQueryDate, false);
         }
       });
 
@@ -842,20 +951,26 @@ export class AdminAgendaPageComponent {
       const state = this.loadState();
       const date = this.selectedDate();
       const now = this.nowIndicator();
-      const el = this.nowLineEl()?.nativeElement;
+      const desktopEl = this.desktopNowLineEl()?.nativeElement ?? null;
+      const phoneEl = this.phoneNowLineEl()?.nativeElement ?? null;
 
-      if (state !== 'success' || !now || !el || this.hasScrolledToNowForDate === date) {
+      if (state !== 'success' || !now || this.hasScrolledToNowForDate === date) {
+        return;
+      }
+
+      const target = this.pickVisibleNowElement(desktopEl, phoneEl);
+      if (!target) {
         return;
       }
 
       this.hasScrolledToNowForDate = date;
-      if (typeof el.scrollIntoView === 'function') {
+      if (typeof target.scrollIntoView === 'function') {
         const view = this.document.defaultView;
-        const rect = el.getBoundingClientRect();
+        const rect = target.getBoundingClientRect();
         const viewportHeight = view?.innerHeight ?? 0;
         const alreadyVisible = viewportHeight > 0 && rect.top >= 0 && rect.bottom <= viewportHeight;
         if (!alreadyVisible) {
-          el.scrollIntoView({
+          target.scrollIntoView({
             block: 'center',
             inline: 'nearest',
             behavior: this.prefersReducedMotion() ? 'auto' : 'smooth',
@@ -866,7 +981,8 @@ export class AdminAgendaPageComponent {
   }
 
   /**
-   * Single reload entry point for the agenda (used by retry and by T-206 SSE updates).
+   * Single reload entry point for the agenda (used by retry, mutations, and T-206 SSE updates).
+   * Reloads silently in-place when already loaded so open dialogs/drawers never close or lose input.
    * No polling is used.
    */
   reload(): void {
@@ -880,7 +996,8 @@ export class AdminAgendaPageComponent {
       return;
     }
     const targetDate = this.selectedDate() || this.clubToday();
-    void this.loadAgenda(id, targetDate);
+    const silent = this.loadState() === 'success';
+    void this.loadAgenda(id, targetDate, silent);
   }
 
   protected stepDay(delta: number): void {
@@ -939,6 +1056,9 @@ export class AdminAgendaPageComponent {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) {
       return;
     }
+    if (this.newBookingOpen() || this.detailDrawerOpen()) {
+      return;
+    }
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
       return;
     }
@@ -950,16 +1070,103 @@ export class AdminAgendaPageComponent {
     this.stepDay(event.key === 'ArrowLeft' ? -1 : 1);
   }
 
+  protected openNewBookingFromToolbar(): void {
+    const firstActive = this.activeCourts()[0];
+    if (!firstActive) {
+      return;
+    }
+    const model = this.gridModel();
+    const defaultStart = model?.opensMinute ?? 540;
+    this.newBookingPreset.set({
+      courtId: firstActive.id,
+      date: this.selectedDate() || this.clubToday(),
+      startMinute: defaultStart,
+      durationMinutes: firstActive.slotMinutes,
+    });
+    this.newBookingOpen.set(true);
+  }
+
   protected onEmptySlotSelected(cell: AgendaEmptyCell): void {
-    this.lastSelectedSlot.set(cell);
+    if (!cell.courtActive) {
+      return;
+    }
+    this.newBookingPreset.set({
+      courtId: cell.courtId,
+      date: this.selectedDate() || this.clubToday(),
+      startMinute: cell.minute,
+      durationMinutes: cell.courtSlotMinutes,
+    });
+    this.newBookingOpen.set(true);
   }
 
   protected onBookingSelected(item: AgendaPlacedBooking): void {
-    this.lastSelectedBooking.set(item);
+    this.selectedBookingId.set(item.booking.id);
+    this.selectedBookingFallback.set(item.booking);
+    this.detailDrawerOpen.set(true);
+  }
+
+  protected onBookingCreated(): void {
+    this.reload();
+  }
+
+  protected onBookingMutated(updated: AdminBooking): void {
+    this.selectedBookingFallback.set(updated);
+    this.reload();
+  }
+
+  protected onBookingCancelled(): void {
+    this.selectedBookingId.set(null);
+    this.selectedBookingFallback.set(null);
+    this.reload();
+  }
+
+  protected readonly blockLabels = computed<AgendaBlockLabels>(() => {
+    this.locale.lang();
+    this.i18nEvent();
+    return {
+      kinds: {
+        ONLINE: this.transloco.translate('admin-agenda.kinds.ONLINE'),
+        MANUAL: this.transloco.translate('admin-agenda.kinds.MANUAL'),
+        RECURRING: this.transloco.translate('admin-agenda.kinds.RECURRING'),
+        BLOCK: this.transloco.translate('admin-agenda.kinds.BLOCK'),
+      },
+      statuses: {
+        PENDING_PAYMENT: this.transloco.translate('admin-agenda.status.PENDING_PAYMENT'),
+        CONFIRMED: this.transloco.translate('admin-agenda.status.CONFIRMED'),
+        COMPLETED: this.transloco.translate('admin-agenda.status.COMPLETED'),
+        NO_SHOW: this.transloco.translate('admin-agenda.status.NO_SHOW'),
+        CANCELLED: this.transloco.translate('admin-agenda.status.CANCELLED'),
+        EXPIRED: this.transloco.translate('admin-agenda.status.EXPIRED'),
+      },
+      outsideHours: this.transloco.translate('admin-agenda.grid.outsideHours'),
+      defaultBlockTitle: this.transloco.translate('admin-agenda.block.defaultBlockTitle'),
+    };
+  });
+
+  private readonly emptySlotTemplates = computed(() => {
+    this.locale.lang();
+    this.i18nEvent();
+    return {
+      normal: this.transloco.translate('admin-agenda.grid.emptySlotAria', {
+        court: '{court}',
+        time: '{time}',
+      }),
+      outside: this.transloco.translate('admin-agenda.grid.emptySlotOutsideAria', {
+        court: '{court}',
+        time: '{time}',
+      }),
+    };
+  });
+
+  protected emptyCellLabel(cell: AgendaEmptyCell): string {
+    const template = cell.isOutsideHours
+      ? this.emptySlotTemplates().outside
+      : this.emptySlotTemplates().normal;
+    return template.replace('{court}', cell.courtName).replace('{time}', cell.timeLabel);
   }
 
   protected desktopColumnsTemplate(courtCount: number): string {
-    return `4.75rem repeat(${Math.max(1, courtCount)}, minmax(11.5rem, 1fr))`;
+    return `7.25rem repeat(${Math.max(1, courtCount)}, minmax(11.5rem, 1fr))`;
   }
 
   protected desktopRowsTemplate(rowCount: number): string {
@@ -968,6 +1175,20 @@ export class AdminAgendaPageComponent {
 
   protected gridRowsTemplate(rowCount: number): string {
     return `repeat(${Math.max(1, rowCount)}, minmax(2.75rem, auto))`;
+  }
+
+  private pickVisibleNowElement(
+    desktopEl: HTMLElement | null,
+    phoneEl: HTMLElement | null,
+  ): HTMLElement | null {
+    const candidates = [phoneEl, desktopEl].filter((el): el is HTMLElement => el !== null);
+    for (const el of candidates) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        return el;
+      }
+    }
+    return null;
   }
 
   private selectDate(nextDate: string): void {
@@ -984,7 +1205,7 @@ export class AdminAgendaPageComponent {
     });
     const id = this.clubId();
     if (id && this.club()) {
-      void this.loadAgenda(id, nextDate);
+      void this.loadAgenda(id, nextDate, false);
     }
   }
 
@@ -1002,7 +1223,7 @@ export class AdminAgendaPageComponent {
       const targetDate = requestedDate ?? todayInClubTimeZone(clubDetail.timezone, this.clock.now());
       this.selectedDate.set(targetDate);
 
-      await this.loadAgendaWithSequence(clubId, targetDate, seq);
+      await this.loadAgendaWithSequence(clubId, targetDate, seq, false);
     } catch (error) {
       if (seq !== this.requestSeq) {
         return;
@@ -1011,28 +1232,35 @@ export class AdminAgendaPageComponent {
     }
   }
 
-  private async loadAgenda(clubId: string, date: string): Promise<void> {
+  private async loadAgenda(clubId: string, date: string, silent: boolean): Promise<void> {
     const seq = ++this.requestSeq;
-    this.loadState.set('loading');
-    await this.loadAgendaWithSequence(clubId, date, seq);
+    if (!silent) {
+      this.loadState.set('loading');
+    }
+    await this.loadAgendaWithSequence(clubId, date, seq, silent);
   }
 
-  private async loadAgendaWithSequence(clubId: string, date: string, seq: number): Promise<void> {
+  private async loadAgendaWithSequence(
+    clubId: string,
+    date: string,
+    seq: number,
+    silent: boolean,
+  ): Promise<void> {
     try {
       const response = await this.api.invoke(adminGetAgenda, { clubId, date });
       if (seq !== this.requestSeq) {
         return;
       }
-      // Keep the requested date for grid placement even if a mock API returns a fixed example date.
       this.agenda.set({
         ...response,
         date: response.date || date,
       });
       if (response.courts.length > 0 && !this.selectedPhoneCourtId()) {
-        const firstActive =
-          response.courts.slice().sort((a, b) => a.displayOrder - b.displayOrder)[0];
-        if (firstActive) {
-          this.selectedPhoneCourtId.set(firstActive.id);
+        const firstCourt = response.courts
+          .slice()
+          .sort((a, b) => a.displayOrder - b.displayOrder)[0];
+        if (firstCourt) {
+          this.selectedPhoneCourtId.set(firstCourt.id);
         }
       }
       this.loadState.set('success');
@@ -1040,7 +1268,9 @@ export class AdminAgendaPageComponent {
       if (seq !== this.requestSeq) {
         return;
       }
-      this.handleLoadError(error);
+      if (!silent) {
+        this.handleLoadError(error);
+      }
     }
   }
 
@@ -1065,7 +1295,7 @@ export class AdminAgendaPageComponent {
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
       return true;
     }
-    return target.closest('[role="tablist"]') !== null;
+    return target.closest('[role="tablist"]') !== null || target.closest('[role="dialog"]') !== null;
   }
 
   private prefersReducedMotion(): boolean {

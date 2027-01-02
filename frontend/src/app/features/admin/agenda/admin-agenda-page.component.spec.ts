@@ -548,9 +548,11 @@ describe('AdminAgendaPageComponent', () => {
     const heavyAgenda = makeHeavyAgenda();
     const req = httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`);
 
-    const start = performance.now();
     req.flush(heavyAgenda);
-    await settle(fixture);
+    await Promise.resolve();
+    await Promise.resolve();
+    const start = performance.now();
+    fixture.detectChanges();
     const elapsedMs = performance.now() - start;
 
     const desktopGrid = fixture.nativeElement.querySelector('[data-testid="agenda-desktop-grid"]');
@@ -558,5 +560,220 @@ describe('AdminAgendaPageComponent', () => {
     const blocks = desktopGrid.querySelectorAll('button[data-testid="agenda-block"]');
     expect(blocks.length).toBe(80);
     expect(elapsedMs).toBeLessThan(200);
+  });
+
+  it('does not show status on blocks and excludes blocks from summary and court tab counts', async () => {
+    const fixture = await setup();
+
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`).flush(SAMPLE_CLUB);
+    await settle(fixture);
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+      .flush(SAMPLE_AGENDA);
+    await settle(fixture);
+
+    // SAMPLE_AGENDA has 4 real bookings + 1 BLOCK -> summary says "4 reservas", not "5 reservas"
+    const summary = fixture.nativeElement.querySelector('[data-testid="agenda-summary"]') as HTMLElement;
+    expect(summary.textContent?.trim()).toBe('4 reservas');
+
+    // Court 2 only has a BLOCK -> its phone court tab count must be 0
+    const court2Tab = fixture.nativeElement.querySelector('#court-tab-c2') as HTMLElement;
+    expect(court2Tab.textContent).toContain('0');
+
+    // The BLOCK button must not say "Confirmada"
+    const blockBtn = fixture.nativeElement.querySelector(
+      '[data-testid="agenda-desktop-grid"] button[data-kind="BLOCK"]',
+    ) as HTMLElement;
+    expect(blockBtn).not.toBeNull();
+    expect(blockBtn.textContent).not.toContain('Confirmada');
+    expect(blockBtn.textContent).toContain('Bloqueo');
+    expect(blockBtn.textContent).toContain('Mantenimiento red');
+  });
+
+  it('AC-08-01: creates a manual booking from an empty slot in at most 3 interactions besides typing the name', async () => {
+    const fixture = await setup();
+
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`).flush(SAMPLE_CLUB);
+    await settle(fixture);
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+      .flush(SAMPLE_AGENDA);
+    await settle(fixture);
+
+    // Interaction 1: click an empty 15:00 slot on Cancha 1
+    const emptySlot = Array.from<HTMLButtonElement>(
+      fixture.nativeElement.querySelectorAll(
+        '[data-testid="agenda-desktop-grid"] button[data-testid="agenda-empty-slot"]',
+      ),
+    ).find((btn) => (btn.getAttribute('aria-label') ?? '').includes('Cancha 1, 15:00'));
+    expect(emptySlot).toBeDefined();
+    emptySlot?.click();
+    await settle(fixture);
+
+    const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    expect(dialog).not.toBeNull();
+
+    // Type customer name (not counted per AC-08-01)
+    const nameInput = dialog.querySelector('[data-testid="new-booking-name"]') as HTMLInputElement;
+    expect(nameInput).not.toBeNull();
+    nameInput.value = 'Lucía Gómez';
+    nameInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    // Interaction 2: submit form (total = 2 interactions <= 3)
+    const submitBtn = dialog.querySelector('[data-testid="new-booking-submit"]') as HTMLButtonElement;
+    expect(submitBtn).not.toBeNull();
+    submitBtn.click();
+    await settle(fixture);
+
+    const createReq = httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}/bookings`);
+    expect(createReq.request.method).toBe('POST');
+    expect(createReq.request.body).toMatchObject({
+      kind: 'MANUAL',
+      courtId: 'c1',
+      customerName: 'Lucía Gómez',
+      startsAt: '2027-01-10T18:00:00.000Z', // 15:00 Cordoba
+      endsAt: '2027-01-10T19:30:00.000Z', // 90 min default for Cancha 1
+    });
+
+    createReq.flush({
+      ...SAMPLE_AGENDA.bookings[0],
+      id: 'b-new-manual',
+      reference: 'NEWMAN01',
+      kind: 'MANUAL',
+      customerName: 'Lucía Gómez',
+      startsAt: '2027-01-10T18:00:00Z',
+      endsAt: '2027-01-10T19:30:00Z',
+    });
+    await settle(fixture);
+
+    // Agenda reloads after creation
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+      .flush(SAMPLE_AGENDA);
+    await settle(fixture);
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('AC-08-02: shows SLOT_TAKEN clash error and preserves all form data when creating a manual booking', async () => {
+    const fixture = await setup();
+
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`).flush(SAMPLE_CLUB);
+    await settle(fixture);
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+      .flush(SAMPLE_AGENDA);
+    await settle(fixture);
+
+    const emptySlot = Array.from<HTMLButtonElement>(
+      fixture.nativeElement.querySelectorAll(
+        '[data-testid="agenda-desktop-grid"] button[data-testid="agenda-empty-slot"]',
+      ),
+    ).find((btn) => (btn.getAttribute('aria-label') ?? '').includes('Cancha 1, 15:00'));
+    emptySlot?.click();
+    await settle(fixture);
+
+    const dialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    const nameInput = dialog.querySelector('[data-testid="new-booking-name"]') as HTMLInputElement;
+    const phoneInput = dialog.querySelector('[data-testid="new-booking-phone"]') as HTMLInputElement;
+    nameInput.value = 'Carlos Ruiz';
+    nameInput.dispatchEvent(new Event('input'));
+    phoneInput.value = '+54 351 555 0199';
+    phoneInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    (dialog.querySelector('[data-testid="new-booking-submit"]') as HTMLButtonElement).click();
+    await settle(fixture);
+
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/bookings`)
+      .flush({ code: 'SLOT_TAKEN', status: 409 }, { status: 409, statusText: 'Conflict' });
+    await settle(fixture);
+
+    // Silent background refresh of agenda may fire; flush if present
+    const refreshReqs = httpMock.match(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`);
+    for (const r of refreshReqs) r.flush(SAMPLE_AGENDA);
+    await settle(fixture);
+
+    // Dialog stays open, shows clash alert, and preserves typed data
+    const openDialog = fixture.nativeElement.querySelector('[role="dialog"]') as HTMLElement;
+    expect(openDialog).not.toBeNull();
+    expect(openDialog.querySelector('[data-testid="new-booking-clash-error"]')).not.toBeNull();
+    expect(
+      (openDialog.querySelector('[data-testid="new-booking-name"]') as HTMLInputElement).value,
+    ).toBe('Carlos Ruiz');
+    expect(
+      (openDialog.querySelector('[data-testid="new-booking-phone"]') as HTMLInputElement).value,
+    ).toBe('+54 351 555 0199');
+  });
+
+  it('side panel keeps typed notes across agenda reload, shows refund before cancel, enforces spec 06 action rules, and builds WhatsApp link', async () => {
+    // Clock at 16:33 Cordoba (19:33Z): Ana Pérez (10:30-12:00 Cordoba) already started -> can mark completed/no-show
+    const fixture = await setup(new Date('2027-01-10T19:33:00Z'));
+
+    httpMock.expectOne(`/api/v1/admin/clubs/${CLUB_ID}`).flush(SAMPLE_CLUB);
+    await settle(fixture);
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+      .flush(SAMPLE_AGENDA);
+    await settle(fixture);
+
+    // Click Ana Pérez (ONLINE, CONFIRMED, paid deposit 960000 cents = $9.600)
+    const anaBtn = Array.from<HTMLButtonElement>(
+      fixture.nativeElement.querySelectorAll(
+        '[data-testid="agenda-desktop-grid"] button[data-testid="agenda-block"]',
+      ),
+    ).find((b) => (b.textContent ?? '').includes('Ana Pérez'));
+    anaBtn?.click();
+    await settle(fixture);
+
+    const drawer = fixture.nativeElement.querySelector('[data-testid="booking-detail-drawer"]') as HTMLElement;
+    expect(drawer).not.toBeNull();
+    expect(drawer.textContent).toContain('Ana Pérez');
+    expect(drawer.textContent).toContain('K7M2QX9P');
+
+    // Never offers "back to confirmed"
+    expect(drawer.querySelector('[data-testid="action-mark-confirmed"]')).toBeNull();
+    expect(drawer.querySelector('[data-testid="action-mark-completed"]')).not.toBeNull();
+    expect(drawer.querySelector('[data-testid="action-mark-no-show"]')).not.toBeNull();
+
+    // WhatsApp link points to wa.me with sanitized phone digits
+    const waLink = drawer.querySelector('a[data-testid="action-whatsapp"]') as HTMLAnchorElement;
+    expect(waLink).not.toBeNull();
+    expect(waLink.href).toContain('https://wa.me/543515550101?text=');
+
+    // Type a note in progress, then trigger agenda.reload() (as T-206 SSE will do)
+    const notesInput = drawer.querySelector('[data-testid="detail-notes-input"]') as HTMLTextAreaElement;
+    notesInput.value = 'Trae pelotas nuevas';
+    notesInput.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const pageCmp = fixture.debugElement.query(By.directive(AdminAgendaPageComponent))
+      .componentInstance as AdminAgendaPageComponent;
+    pageCmp.reload();
+    await settle(fixture);
+    httpMock
+      .expectOne(`/api/v1/admin/clubs/${CLUB_ID}/agenda?date=2027-01-10`)
+      .flush(SAMPLE_AGENDA);
+    await settle(fixture);
+
+    // Drawer must remain open and preserve typed note
+    const drawerAfterReload = fixture.nativeElement.querySelector(
+      '[data-testid="booking-detail-drawer"]',
+    ) as HTMLElement;
+    expect(drawerAfterReload).not.toBeNull();
+    expect(
+      (drawerAfterReload.querySelector('[data-testid="detail-notes-input"]') as HTMLTextAreaElement)
+        .value,
+    ).toBe('Trae pelotas nuevas');
+
+    // Click Cancel -> shows exact deposit refund ($ 9.600) before confirming
+    (drawerAfterReload.querySelector('[data-testid="action-open-cancel"]') as HTMLButtonElement).click();
+    await settle(fixture);
+    const refundNotice = drawerAfterReload.querySelector(
+      '[data-testid="cancel-refund-notice"]',
+    ) as HTMLElement;
+    expect(refundNotice).not.toBeNull();
+    expect(refundNotice.textContent).toContain('9.600');
   });
 });

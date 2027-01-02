@@ -1,12 +1,17 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
-import { TranslocoPipe } from '@jsverse/transloco';
 import { LocaleService } from '../../../core/i18n/locale.service';
 import { AGENDA_CLOCK } from './admin-agenda.clock';
-import { AgendaPlacedBooking, formatHoldRemaining } from './admin-agenda.utils';
+import { AgendaBlockKind, AgendaPlacedBooking, formatHoldRemaining } from './admin-agenda.utils';
+
+export interface AgendaBlockLabels {
+  readonly kinds: Readonly<Record<AgendaBlockKind, string>>;
+  readonly statuses: Readonly<Record<string, string>>;
+  readonly outsideHours: string;
+  readonly defaultBlockTitle: string;
+}
 
 @Component({
   selector: 'app-admin-agenda-block',
-  imports: [TranslocoPipe],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     class: 'block h-full w-full min-w-0',
@@ -16,9 +21,9 @@ import { AgendaPlacedBooking, formatHoldRemaining } from './admin-agenda.utils';
       type="button"
       data-testid="agenda-block"
       [attr.data-kind]="item().kind"
-      [attr.data-status]="item().booking.status"
-      [attr.data-focus-surface]="isDarkSurface() ? 'dark' : null"
-      [class]="buttonClasses()"
+      [attr.data-status]="item().kind === 'BLOCK' ? null : item().booking.status"
+      [attr.data-focus-surface]="styles().isDark ? 'dark' : null"
+      [class]="styles().button"
       (click)="selected.emit(item())"
     >
       @if (mode() === 'grid') {
@@ -32,56 +37,58 @@ import { AgendaPlacedBooking, formatHoldRemaining } from './admin-agenda.utils';
             </span>
             <span
               class="rounded-[var(--radius-ui)] px-1.5 py-0.5 text-small font-bold"
-              [class]="courtBadgeClasses()"
+              [class]="styles().courtBadge"
             >
               {{ item().booking.court.name }}
             </span>
           </div>
 
-          <span
-            class="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 break-words text-small font-bold"
-            [class]="statusTextClasses()"
-          >
-            @switch (item().booking.status) {
-              @case ('PENDING_PAYMENT') {
-                <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
-                  <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.75" />
-                  <path d="M8 4.5V8L10.5 9.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
-                </svg>
-                <span>{{ 'admin-agenda.status.PENDING_PAYMENT' | transloco }}</span>
-                @if (holdRemaining(); as rem) {
-                  <span class="tabular-nums" data-testid="hold-countdown">· {{ rem }}</span>
+          @if (item().kind !== 'BLOCK') {
+            <span
+              class="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 break-words text-small font-bold"
+              [class]="styles().statusText"
+            >
+              @switch (item().booking.status) {
+                @case ('PENDING_PAYMENT') {
+                  <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
+                    <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.75" />
+                    <path d="M8 4.5V8L10.5 9.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
+                  </svg>
+                  <span>{{ statusLabel() }}</span>
+                  @if (holdRemaining(); as rem) {
+                    <span class="tabular-nums" data-testid="hold-countdown">· {{ rem }}</span>
+                  }
+                }
+                @case ('COMPLETED') {
+                  <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
+                    <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.75" />
+                    <path d="M5.25 8.25L7.1 10.1L11 6.2" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
+                  </svg>
+                  <span>{{ statusLabel() }}</span>
+                }
+                @case ('NO_SHOW') {
+                  <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
+                    <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.75" />
+                    <path d="M5.5 5.5L10.5 10.5M10.5 5.5L5.5 10.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
+                  </svg>
+                  <span>{{ statusLabel() }}</span>
+                }
+                @default {
+                  <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
+                    <path d="M3.25 8.25L6.5 11.5L13 5" stroke="currentColor" stroke-width="2" stroke-linecap="square" />
+                  </svg>
+                  <span>{{ statusLabel() }}</span>
                 }
               }
-              @case ('COMPLETED') {
-                <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
-                  <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.75" />
-                  <path d="M5.25 8.25L7.1 10.1L11 6.2" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
-                </svg>
-                <span>{{ 'admin-agenda.status.COMPLETED' | transloco }}</span>
-              }
-              @case ('NO_SHOW') {
-                <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
-                  <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.75" />
-                  <path d="M5.5 5.5L10.5 10.5M10.5 5.5L5.5 10.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
-                </svg>
-                <span>{{ 'admin-agenda.status.NO_SHOW' | transloco }}</span>
-              }
-              @default {
-                <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
-                  <path d="M3.25 8.25L6.5 11.5L13 5" stroke="currentColor" stroke-width="2" stroke-linecap="square" />
-                </svg>
-                <span>{{ 'admin-agenda.status.' + item().booking.status | transloco }}</span>
-              }
-            }
-          </span>
+            </span>
+          }
         </div>
 
         <p class="mt-1 break-words text-body font-bold leading-snug">
-          {{ item().displayName || ('admin-agenda.block.defaultBlockTitle' | transloco) }}
+          {{ item().displayName || labels().defaultBlockTitle }}
         </p>
 
-        <div class="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-small" [class]="metaTextClasses()">
+        <div class="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-small" [class]="styles().metaText">
           <span class="inline-flex items-center gap-1 font-semibold">
             @switch (item().kind) {
               @case ('ONLINE') {
@@ -112,11 +119,11 @@ import { AgendaPlacedBooking, formatHoldRemaining } from './admin-agenda.utils';
                 </svg>
               }
             }
-            <span>{{ 'admin-agenda.kinds.' + item().kind | transloco }}</span>
+            <span>{{ labels().kinds[item().kind] }}</span>
           </span>
 
           @if (item().isOutsideHours) {
-            <span class="font-semibold">· {{ 'admin-agenda.grid.outsideHours' | transloco }}</span>
+            <span class="font-semibold">· {{ labels().outsideHours }}</span>
           }
         </div>
       } @else if (item().isCompact) {
@@ -125,14 +132,13 @@ import { AgendaPlacedBooking, formatHoldRemaining } from './admin-agenda.utils';
             {{ item().timeRangeLabel }}
           </span>
           <span class="min-w-0 truncate text-small font-bold">
-            {{ item().displayName || ('admin-agenda.block.defaultBlockTitle' | transloco) }}
+            {{ item().displayName || labels().defaultBlockTitle }}
           </span>
-          <span
-            class="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 break-words text-small font-bold"
-            [class]="statusTextClasses()"
-          >
-            {{ 'admin-agenda.kinds.' + item().kind | transloco }} ·
-            {{ 'admin-agenda.status.' + item().booking.status | transloco }}
+          <span class="inline-flex items-center gap-1 text-small font-bold" [class]="styles().statusText">
+            {{ labels().kinds[item().kind] }}
+            @if (item().kind !== 'BLOCK') {
+              · {{ statusLabel() }}
+            }
             @if (holdRemaining(); as rem) {
               <span class="tabular-nums" data-testid="hold-countdown">{{ rem }}</span>
             }
@@ -144,50 +150,52 @@ import { AgendaPlacedBooking, formatHoldRemaining } from './admin-agenda.utils';
             {{ item().timeRangeLabel }}
           </span>
 
-          <span
-            class="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 break-words text-small font-bold leading-tight"
-            [class]="statusTextClasses()"
-          >
-            @switch (item().booking.status) {
-              @case ('PENDING_PAYMENT') {
-                <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
-                  <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.75" />
-                  <path d="M8 4.5V8L10.5 9.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
-                </svg>
-                <span>{{ 'admin-agenda.status.PENDING_PAYMENT' | transloco }}</span>
-                @if (holdRemaining(); as rem) {
-                  <span class="tabular-nums" data-testid="hold-countdown">· {{ rem }}</span>
+          @if (item().kind !== 'BLOCK') {
+            <span
+              class="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1 break-words text-small font-bold leading-tight"
+              [class]="styles().statusText"
+            >
+              @switch (item().booking.status) {
+                @case ('PENDING_PAYMENT') {
+                  <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
+                    <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.75" />
+                    <path d="M8 4.5V8L10.5 9.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
+                  </svg>
+                  <span>{{ statusLabel() }}</span>
+                  @if (holdRemaining(); as rem) {
+                    <span class="tabular-nums" data-testid="hold-countdown">· {{ rem }}</span>
+                  }
+                }
+                @case ('COMPLETED') {
+                  <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
+                    <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.75" />
+                    <path d="M5.25 8.25L7.1 10.1L11 6.2" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
+                  </svg>
+                  <span>{{ statusLabel() }}</span>
+                }
+                @case ('NO_SHOW') {
+                  <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
+                    <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.75" />
+                    <path d="M5.5 5.5L10.5 10.5M10.5 5.5L5.5 10.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
+                  </svg>
+                  <span>{{ statusLabel() }}</span>
+                }
+                @default {
+                  <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
+                    <path d="M3.25 8.25L6.5 11.5L13 5" stroke="currentColor" stroke-width="2" stroke-linecap="square" />
+                  </svg>
+                  <span>{{ statusLabel() }}</span>
                 }
               }
-              @case ('COMPLETED') {
-                <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
-                  <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.75" />
-                  <path d="M5.25 8.25L7.1 10.1L11 6.2" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
-                </svg>
-                <span>{{ 'admin-agenda.status.COMPLETED' | transloco }}</span>
-              }
-              @case ('NO_SHOW') {
-                <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
-                  <circle cx="8" cy="8" r="6.25" stroke="currentColor" stroke-width="1.75" />
-                  <path d="M5.5 5.5L10.5 10.5M10.5 5.5L5.5 10.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="square" />
-                </svg>
-                <span>{{ 'admin-agenda.status.NO_SHOW' | transloco }}</span>
-              }
-              @default {
-                <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 16 16" fill="none">
-                  <path d="M3.25 8.25L6.5 11.5L13 5" stroke="currentColor" stroke-width="2" stroke-linecap="square" />
-                </svg>
-                <span>{{ 'admin-agenda.status.' + item().booking.status | transloco }}</span>
-              }
-            }
-          </span>
+            </span>
+          }
         </div>
 
         <p class="mt-0.5 break-words text-body font-bold leading-snug">
-          {{ item().displayName || ('admin-agenda.block.defaultBlockTitle' | transloco) }}
+          {{ item().displayName || labels().defaultBlockTitle }}
         </p>
 
-        <div class="mt-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-1 text-small" [class]="metaTextClasses()">
+        <div class="mt-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-1 text-small" [class]="styles().metaText">
           <span class="inline-flex items-center gap-1 font-semibold leading-tight">
             @switch (item().kind) {
               @case ('ONLINE') {
@@ -218,12 +226,12 @@ import { AgendaPlacedBooking, formatHoldRemaining } from './admin-agenda.utils';
                 </svg>
               }
             }
-            <span>{{ 'admin-agenda.kinds.' + item().kind | transloco }}</span>
+            <span>{{ labels().kinds[item().kind] }}</span>
           </span>
 
           @if (item().isOutsideHours) {
             <span class="font-semibold leading-tight">
-              · {{ 'admin-agenda.grid.outsideHours' | transloco }}
+              · {{ labels().outsideHours }}
             </span>
           }
         </div>
@@ -236,13 +244,13 @@ export class AdminAgendaBlockComponent {
   private readonly locale = inject(LocaleService);
 
   readonly item = input.required<AgendaPlacedBooking>();
+  readonly labels = input.required<AgendaBlockLabels>();
   readonly mode = input<'grid' | 'list'>('grid');
   readonly selected = output<AgendaPlacedBooking>();
 
-  protected readonly isDarkSurface = computed(() => {
-    const current = this.item();
-    return current.kind !== 'BLOCK' && current.booking.status === 'CONFIRMED';
-  });
+  protected readonly statusLabel = computed(
+    () => this.labels().statuses[this.item().booking.status] ?? this.item().booking.status,
+  );
 
   protected readonly holdRemaining = computed<string | null>(() => {
     const booking = this.item().booking;
@@ -252,67 +260,61 @@ export class AdminAgendaBlockComponent {
     return formatHoldRemaining(booking.holdExpiresAt, this.clock.now(), this.locale.lang());
   });
 
-  protected readonly buttonClasses = computed(() => {
+  protected readonly styles = computed(() => {
     const current = this.item();
     const isList = this.mode() === 'list';
+    const isDark = current.kind !== 'BLOCK' && current.booking.status === 'CONFIRMED';
 
     const layout = isList
       ? 'flex w-full min-w-0 max-w-full min-h-[4.25rem] flex-col justify-between overflow-hidden rounded-[var(--radius-ui)] px-3.5 py-2.5 text-left transition-colors duration-[var(--motion-fast)] ease-[var(--motion-ease)]'
       : 'flex h-full w-full min-w-0 max-w-full min-h-[2.75rem] flex-col overflow-hidden rounded-[var(--radius-ui)] px-2.5 py-1.5 text-left transition-colors duration-[var(--motion-fast)] ease-[var(--motion-ease)]';
 
-    if (current.kind === 'BLOCK') {
-      return `${layout} border border-control border-l-4 border-l-ink bg-taken text-ink hover:bg-line`;
-    }
+    let button: string;
+    let statusText: string;
 
-    switch (current.booking.status) {
-      case 'PENDING_PAYMENT':
-        return `${layout} border border-dashed border-warn border-l-4 border-l-warn bg-held text-ink hover:bg-taken`;
-      case 'COMPLETED':
-        return `${layout} border border-turf/45 border-l-4 border-l-turf bg-turf-tint text-ink hover:bg-taken`;
-      case 'NO_SHOW':
-        return `${layout} border border-danger/45 border-l-4 border-l-danger bg-danger-tint text-ink hover:bg-taken`;
-      case 'CANCELLED':
-      case 'EXPIRED':
-        return `${layout} border border-control border-l-4 border-l-muted bg-taken text-ink hover:bg-line`;
-      default: {
-        // CONFIRMED bookings use flat Blue Court (`court`) with high-contrast white text.
-        const kindEdge =
-          current.kind === 'MANUAL'
-            ? 'border-l-4 border-l-ink'
-            : current.kind === 'RECURRING'
-              ? 'border-l-4 border-l-surface'
-              : '';
-        return `${layout} border border-court-strong ${kindEdge} bg-court text-surface hover:bg-court-strong`;
+    if (current.kind === 'BLOCK') {
+      button = `${layout} border border-control border-l-4 border-l-ink bg-taken text-ink hover:bg-line`;
+      statusText = 'text-muted';
+    } else {
+      switch (current.booking.status) {
+        case 'PENDING_PAYMENT':
+          button = `${layout} border border-dashed border-warn border-l-4 border-l-warn bg-held text-ink hover:bg-taken`;
+          statusText = 'text-warn';
+          break;
+        case 'COMPLETED':
+          button = `${layout} border border-turf/45 border-l-4 border-l-turf bg-turf-tint text-ink hover:bg-taken`;
+          statusText = 'text-turf';
+          break;
+        case 'NO_SHOW':
+          button = `${layout} border border-danger/45 border-l-4 border-l-danger bg-danger-tint text-ink hover:bg-taken`;
+          statusText = 'text-danger';
+          break;
+        case 'CANCELLED':
+        case 'EXPIRED':
+          button = `${layout} border border-control border-l-4 border-l-muted bg-taken text-ink hover:bg-line`;
+          statusText = 'text-muted';
+          break;
+        default: {
+          const kindEdge =
+            current.kind === 'MANUAL'
+              ? 'border-l-4 border-l-ink'
+              : current.kind === 'RECURRING'
+                ? 'border-l-4 border-l-surface'
+                : '';
+          button = `${layout} border border-court-strong ${kindEdge} bg-court text-surface hover:bg-court-strong`;
+          statusText = 'text-surface';
+        }
       }
     }
-  });
 
-  protected readonly statusTextClasses = computed(() => {
-    const current = this.item();
-    if (current.kind === 'BLOCK') {
-      return 'text-muted';
-    }
-    switch (current.booking.status) {
-      case 'PENDING_PAYMENT':
-        return 'text-warn';
-      case 'COMPLETED':
-        return 'text-turf';
-      case 'NO_SHOW':
-        return 'text-danger';
-      case 'CONFIRMED':
-        return 'text-surface';
-      default:
-        return 'text-muted';
-    }
-  });
-
-  protected readonly metaTextClasses = computed(() => {
-    return this.isDarkSurface() ? 'text-surface' : 'text-muted';
-  });
-
-  protected readonly courtBadgeClasses = computed(() => {
-    return this.isDarkSurface()
-      ? 'border border-surface/45 bg-court-strong text-surface'
-      : 'border border-line bg-surface text-ink';
+    return {
+      isDark,
+      button,
+      statusText,
+      metaText: isDark ? 'text-surface' : 'text-muted',
+      courtBadge: isDark
+        ? 'border border-surface/45 bg-court-strong text-surface'
+        : 'border border-line bg-surface text-ink',
+    };
   });
 }
