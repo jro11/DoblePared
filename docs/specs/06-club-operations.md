@@ -6,6 +6,8 @@
 
 `adminGetAgenda` returns everything that occupies a court on one local day, including what passes midnight, plus live holds. It does not include `CANCELLED` or `EXPIRED`. Its courts are the active ones, plus an inactive one if it has something that day. On a closed day `opensMinute` and `closesMinute` are null.
 
+The day of the agenda is the day of the club, not of the calendar. It goes from the closing time of the day before, if that one passes midnight, to its own closing time, or to midnight if it closes earlier. If Saturday closes at 01:30, something at 00:30 is in the agenda of Saturday, also a manual booking or a block. What goes from one day into the next one appears in both. The search filters by the calendar date of the start.
+
 ## Manual bookings and blocks
 
 1. Staff create `MANUAL` (with a name) or `BLOCK` (with a reason in `notes`). Both are `CONFIRMED` at once and have no payment.
@@ -18,9 +20,10 @@
 
 1. `COMPLETED` and `NO_SHOW` only after the start. A mistake can be corrected between them until 7 days after the end of the booking; later, `INVALID_STATUS_TRANSITION`.
 2. A job completes bookings 1 hour after they end if nobody marked them.
-3. `balancePaid` records that the rest was paid at the club. It is a note, not a payment.
+3. `balancePaid` records that the rest was paid at the club. It is a note, not a payment. Only for a booking in `CONFIRMED`, `COMPLETED` or `NO_SHOW`; for any other status, and for a block, `INVALID_STATUS_TRANSITION`.
 4. Cancelling notifies the player if there is an email, and refunds in full.
-5. Every action is written to `audit_log` with who did it.
+5. Every action is written to `audit_log` with who did it. A change request with no field in it changes nothing and writes nothing.
+6. An empty text in `notes` clears them. A field that is missing does not change. The notes of a block cannot be empty.
 
 ## Recurring bookings
 

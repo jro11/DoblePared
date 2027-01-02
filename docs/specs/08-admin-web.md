@@ -11,8 +11,9 @@ Guards improve the experience; the backend is what protects.
 ## Agenda
 
 - **Desktop and tablet:** courts as columns, hours as rows, one block per booking. A line marks the current time and the view opens there.
-- **Phone:** one court at a time with tabs, or a list of what comes next.
+- **Phone:** one court at a time with tabs, which also opens at the current time, or a list of what comes next.
 - Each block has hour, name and state. By kind: online, manual, recurring, block. By state: paying (with the time left), confirmed, completed, no-show. Text or an icon, not only color.
+- A block is not a booking: it has no state on the screen and does not count in the number of bookings.
 - Pressing an empty space opens "Nueva reserva" with court and hour filled in. Pressing a booking opens a side panel with its details and actions.
 - Actions: mark as completed or no-show, record the balance, add a note, WhatsApp (`wa.me` with a message ready), cancel (says what is refunded).
 - Refreshes by itself with the stream. It never closes a panel someone is typing in.
@@ -28,7 +29,7 @@ List and form. With clashes, shows them and offers "Crear las demás" or to chan
 
 ## Settings
 
-- **Courts:** list, create, edit, deactivate, with a warning if there are future bookings.
+- **Courts:** list, create, edit, deactivate, with a warning if there are future bookings. The warning says how many the court has from today on, blocks included (`adminListBookings` with `courtId`, `from` and the statuses `CONFIRMED` and `PENDING_PAYMENT`), and that they stay in the agenda.
 - **Hours:** one row per weekday, closed or from–to, "copy to every day". The end accepts hours after midnight and says "(del día siguiente)".
 - **Prices:** list of rules plus a **weekly preview** with the resulting price of each slot, so the effect of a rule is visible before saving. Slots without a price are marked "No se puede reservar".
 - **Club:** data and policy, each value explained with an example: "Con 30 %, un turno de $ 32.000 tiene una seña de $ 9.600."
