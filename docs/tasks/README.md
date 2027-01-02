@@ -41,7 +41,7 @@ One file per task, written so an agent can work with it alone. The orchestrator 
 | [T-202](T-202-notifications.md) | Emails and reminders | T-108 | standard | M | in progress |
 | [T-203](T-203-club-operations-backend.md) | Agenda and manual bookings | T-108 | strong | M | in progress |
 | [T-204](T-204-admin-agenda.md) | Agenda and bookings screens | T-108 | strong | L | in progress |
-| [T-205](T-205-admin-settings.md) | Settings screens | T-108 | standard | M | todo |
+| [T-205](T-205-admin-settings.md) | Settings screens | T-108 | standard | M | in progress |
 | [T-206](T-206-realtime.md) | Real-time availability | T-203, T-204 | strong | M | todo |
 | [T-207](T-207-series.md) | Recurring bookings | T-203 | standard | M | todo |
 | [T-208](T-208-club-e2e.md) | Complete journey of a club | T-201, T-202, T-205, T-206, T-207 | strong | M | todo |

@@ -21,6 +21,7 @@ You may create and edit only these paths:
 
 1. Club and policy, courts, hours, prices with weekly preview, team.
 2. The preview passes `docs/contracts/pricing-cases.json`.
+3. Work against the mock API. `adminListBookings`, which the warning of a court needs, arrives with T-203; the rest of the settings has a real backend already, so test with it.
 
 ## Acceptance criteria
 
