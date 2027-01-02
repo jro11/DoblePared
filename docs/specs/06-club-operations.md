@@ -4,7 +4,7 @@
 
 ## Agenda
 
-`adminGetAgenda` returns everything that occupies a court on one local day, including what passes midnight, plus live holds. It does not include `CANCELLED` or `EXPIRED`.
+`adminGetAgenda` returns everything that occupies a court on one local day, including what passes midnight, plus live holds. It does not include `CANCELLED` or `EXPIRED`. Its courts are the active ones, plus an inactive one if it has something that day. On a closed day `opensMinute` and `closesMinute` are null.
 
 ## Manual bookings and blocks
 
@@ -12,10 +12,11 @@
 2. Start and end are multiples of 30 minutes, 30 minutes to 6 hours, up to 24 hours for a block. They may be outside opening hours and outside the booking window.
 3. Without `priceCents`, the price is the sum of the price rules for the slots that are completely inside it, or 0 if there is none.
 4. If it overlaps something, `SLOT_TAKEN`. Staff cannot step on a player who is paying.
+5. The court is active. A new booking or block on an inactive court of the club is `VALIDATION_FAILED`; what it already had stays and can be changed or cancelled.
 
 ## Changes
 
-1. `COMPLETED` and `NO_SHOW` only after the start. A mistake can be corrected between them for 7 days.
+1. `COMPLETED` and `NO_SHOW` only after the start. A mistake can be corrected between them until 7 days after the end of the booking; later, `INVALID_STATUS_TRANSITION`.
 2. A job completes bookings 1 hour after they end if nobody marked them.
 3. `balancePaid` records that the rest was paid at the club. It is a note, not a payment.
 4. Cancelling notifies the player if there is an email, and refunds in full.

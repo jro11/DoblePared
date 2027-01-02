@@ -17,6 +17,7 @@ You may create and edit only these paths:
 - `backend/src/main/java/com/courtbooking/notification/**`
 - `backend/src/test/java/com/courtbooking/notification/**`
 - `backend/src/main/resources/mail/**`
+- `backend/src/main/java/com/courtbooking/payment/RefundedFromProviderPanel.java`, only to create it as spec 04 says
 
 ## Do
 
@@ -24,7 +25,8 @@ You may create and edit only these paths:
 2. .ics attachment.
 3. Tests against Mailpit in a container.
 4. Remove the tokens of finished messages (rule 10), with a test for each final status.
-5. The event of the refund made from the provider's panel comes from T-201, which runs at the same time: agree its name with the orchestrator before starting.
+5. The refund made from the provider's panel arrives as `RefundedFromProviderPanel` (spec 04). T-201 publishes it later: create the record here and publish it from the tests.
+6. The sending job can be turned off with `app.notifications.jobs.enabled`, on by default, like those of bookings and payments. It is already off in `application-test.yml`: the tests call the job themselves.
 
 ## Acceptance criteria
 

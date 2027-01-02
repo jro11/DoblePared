@@ -8,11 +8,11 @@ Update *Where we are* at the end of each day and at each gate.
 
 - **Phase 0:** finished. Gate 0 approved by the owner on 2026-12-22.
 - **Phase 1:** finished. Gate 1 approved by the owner on 2026-12-28. Still to repeat on a real phone after the first deployment.
-- **Phase 2:** not started. The owner asked to wait for their word on 2026-12-28.
+- **Phase 2:** approved by the owner on 2027-01-02. T-202, T-203 and T-204 go first. T-201 waits for the test application of Mercado Pago.
 - **Name:** the product is Doble Pared since 2026-12-23 (PR 23). The first migration changed with it, so a local database from before must be created again.
 - Nothing is deployed: there will be one server, only for the demo.
 - The owner saw the screens of T-102, T-105 and T-107 on 2026-12-23. They approved the two columns of T-107 on 2026-12-26 and the look of T-111 on 2026-12-28.
-- To suggest to the owner before phase 2: make `E2E` a required check of `develop`. Today it runs but does not block.
+- `E2E` is a required check of `develop` since 2027-01-02, by decision of the owner.
 
 ## The owner
 
